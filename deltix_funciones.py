@@ -6,6 +6,8 @@ from datetime import datetime
 from telegram import Update, ReplyKeyboardMarkup, ReplyKeyboardRemove
 from telegram.ext import ContextTypes, ConversationHandler
 import os
+import re
+import unicodedata
 import smtplib 
 from email.message import EmailMessage
 from tokens import gmail_token
@@ -1051,25 +1053,213 @@ async def de_nada(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     return ConversationHandler.END
 
 
+TIP_TARIFAS = "💲 Para ver las tarifas de las lanchas colectivas escribí /tarifas"
+
+
+# ── Atajo a la última consulta de colectivas ─────────────────────────────────
+# El que viaja siempre por el mismo lado repetía los tres pasos (/colectivas →
+# empresa → ida/vuelta) cada vez que quería ver el horario. Ahora la última
+# consulta vuelve como primer botón del teclado y el horario queda a un tap,
+# igual que en la web.
+#
+# Se guarda en un CSV propio y no en context.user_data porque eso se pierde
+# cuando el bot reinicia, y la gente vuelve a consultar días después.
+colectivas_ultima_path = base_path + 'colectivas_ultima.csv'
+
+# Las consultas que se pueden contestar completas. La clave es la etiqueta: lo
+# que dice el botón y lo que queda guardado. Son las combinaciones que ofrece el
+# flujo de Telegram, que no son las mismas que las de la web: de Interisleña acá
+# hay ida de verano, ida de invierno y el Museo, sin vuelta.
+CONSULTAS_COLECTIVAS = {
+    'Jilguero ida':                   {'linea': 'jilguero', 'direccion': 'ida'},
+    'Jilguero vuelta':                {'linea': 'jilguero', 'direccion': 'vuelta'},
+    'Interisleña verano':             {'linea': 'interislena', 'temporada': 'verano'},
+    'Interisleña invierno':           {'linea': 'interislena', 'temporada': 'invierno'},
+    'Museo Sarmiento':                {'linea': 'interislena', 'museo': True},
+    'Lineas Delta ida escolar':       {'linea': 'lineasdelta', 'direccion': 'ida', 'epoca': 'escolar'},
+    'Lineas Delta ida no escolar':    {'linea': 'lineasdelta', 'direccion': 'ida', 'epoca': 'no escolar'},
+    'Lineas Delta vuelta escolar':    {'linea': 'lineasdelta', 'direccion': 'vuelta', 'epoca': 'escolar'},
+    'Lineas Delta vuelta no escolar': {'linea': 'lineasdelta', 'direccion': 'vuelta', 'epoca': 'no escolar'},
+}
+
+LINEAS_DELTA_FOTOS = {
+    ('ida', 'escolar'):       lineas_delta_ida_escolar_path,
+    ('ida', 'no escolar'):    lineas_delta_ida_no_escolar_path,
+    ('vuelta', 'escolar'):    lineas_delta_vuelta_escolar_path,
+    ('vuelta', 'no escolar'): lineas_delta_vuelta_no_escolar_path,
+}
+
+
+def normalizar_colectiva(texto):
+    """'🔁 Interisleña invierno' -> 'interislena invierno'.
+
+    Minúsculas, sin acentos, sin emojis ni signos: así el botón de repetir, que
+    lleva el 🔁 adelante, y lo mismo escrito a mano caen en el mismo lugar.
+    """
+    t = unicodedata.normalize('NFD', (texto or '').lower())
+    t = t.encode('ascii', 'ignore').decode('ascii')
+    return ' '.join(re.sub('[^a-z0-9 ]+', ' ', t).split())
+
+
+ETIQUETAS_COLECTIVAS = {normalizar_colectiva(e): e for e in CONSULTAS_COLECTIVAS}
+
+
+def parsear_colectiva(texto):
+    """Consulta completa en un solo mensaje -> etiqueta, o None si falta un dato.
+
+    Cubre el botón de repetir y también lo escrito a mano ("jilguero vuelta",
+    "lineas delta ida escolar"). Se exige la combinación completa: "interisleña"
+    sola devuelve None y el flujo pregunta verano o invierno como siempre, en vez
+    de adivinar por el usuario.
+
+    Las palabras se buscan enteras y no como substring, que 'ida' aparece adentro
+    de "comida" y de "salida".
+    """
+    t = normalizar_colectiva(texto)
+    if t in ETIQUETAS_COLECTIVAS:
+        return ETIQUETAS_COLECTIVAS[t]
+    palabras = t.split()
+
+    if 'museo' in palabras or 'sarmiento' in palabras:
+        return 'Museo Sarmiento'
+
+    if 'jilguero' in palabras:
+        if 'ida' in palabras or 'isla' in palabras:
+            return 'Jilguero ida'
+        if 'vuelta' in palabras or 'tigre' in palabras:
+            return 'Jilguero vuelta'
+        return None
+
+    if 'interislena' in palabras:
+        if 'invierno' in palabras:
+            return 'Interisleña invierno'
+        if 'verano' in palabras:
+            return 'Interisleña verano'
+        return None
+
+    if 'lineas delta' in t or 'lineasdelta' in palabras:
+        if 'ida' in palabras:
+            direccion = 'ida'
+        elif 'vuelta' in palabras:
+            direccion = 'vuelta'
+        else:
+            return None
+        if 'no escolar' in t:
+            return 'Lineas Delta %s no escolar' % direccion
+        if 'escolar' in palabras:
+            return 'Lineas Delta %s escolar' % direccion
+        return None
+
+    return None
+
+
+def ultima_colectiva(user_id):
+    """Etiqueta de la última consulta del usuario, o None si no hay.
+
+    Si la etiqueta guardada ya no existe (porque cambiaron las opciones) se
+    ignora: mejor no ofrecer el atajo que ofrecer un botón que no contesta nada.
+    """
+    try:
+        if not os.path.exists(colectivas_ultima_path):
+            return None
+        df = pd.read_csv(colectivas_ultima_path)
+        filas = df[df['user_id'].astype(str) == str(user_id)]
+        if filas.empty:
+            return None
+        etiqueta = str(filas.iloc[-1]['consulta'])
+        return etiqueta if etiqueta in CONSULTAS_COLECTIVAS else None
+    except Exception as e:
+        print(f"No se pudo leer la ultima consulta de colectivas: {e}")
+        return None
+
+
+def guardar_ultima_colectiva(user_id, etiqueta):
+    """Deja una sola fila por usuario, con su última consulta."""
+    try:
+        if os.path.exists(colectivas_ultima_path):
+            df = pd.read_csv(colectivas_ultima_path)
+            df = df[df['user_id'].astype(str) != str(user_id)]
+        else:
+            df = pd.DataFrame(columns=['user_id', 'consulta', 'timestamp'])
+        fila = pd.DataFrame([{'user_id': user_id, 'consulta': etiqueta,
+                              'timestamp': ahora().strftime('%d-%m-%Y %H:%M')}])
+        pd.concat([df, fila], ignore_index=True).to_csv(colectivas_ultima_path, index=False)
+    except Exception as e:
+        print(f"No se pudo guardar la ultima consulta de colectivas: {e}")
+
+
+async def responder_colectiva(update: Update, context: ContextTypes.DEFAULT_TYPE, etiqueta) -> int:
+    """Respuesta final de una consulta de colectivas, y la guarda para la próxima.
+
+    Es el único lugar donde se arma, así que los tres pasos del flujo, el botón
+    de repetir y el mensaje escrito de una dan exactamente lo mismo.
+    """
+    chat_id = update.effective_chat.id
+    consulta = CONSULTAS_COLECTIVAS[etiqueta]
+    guardar_ultima_colectiva(update.effective_user.id, etiqueta)
+
+    if consulta.get('museo'):
+        await context.bot.send_message(chat_id, texto_museo(html=True), parse_mode='HTML')
+        time.sleep(1)
+        await context.bot.send_message(
+            chat_id,
+            "Si ves que hay algún horario incorrecto o información a corregir, no dudes en mandarle un mensajito al equipo Deltix\n\n" + TIP_TARIFAS,
+            reply_markup=main_menu_keyboard)
+        return ConversationHandler.END
+
+    if consulta['linea'] == 'jilguero':
+        sentido = 'ida a la isla' if consulta['direccion'] == 'ida' else 'vuelta a Tigre'
+        foto = jilguero_ida_path if consulta['direccion'] == 'ida' else jilguero_vuelta_path
+        await context.bot.send_message(chat_id, f"Estos son los horarios de {sentido} de Jilguero. Si ves que hay algún horario incorrecto o información a corregir, no dudes en mandarle un mensajito al equipo Deltix")
+        await context.bot.send_photo(chat_id, open(foto, "rb"))
+        time.sleep(1)
+        await context.bot.send_message(chat_id, f"Siempre recomiendo llamar antes a la empresa porque los horarios suelen cambiar. El teléfono es 4749-0987\n\n{TIP_TARIFAS}",
+                           reply_markup=main_menu_keyboard)
+        return ConversationHandler.END
+
+    if consulta['linea'] == 'interislena':
+        temporada = consulta['temporada']
+        foto = interislena_ida_invierno_path if temporada == 'invierno' else interislena_ida_verano_path
+        await context.bot.send_photo(chat_id, open(foto, "rb"))
+        await context.bot.send_message(chat_id, f"Estos son los horarios de {temporada} de Interisleña. Si ves que hay algún horario incorrecto o información a corregir, no dudes en mandarle un mensajito al equipo Deltix")
+        time.sleep(1)
+        await context.bot.send_message(chat_id, f"Siempre recomiendo llamar antes a la empresa porque los horarios suelen cambiar. El teléfono es 4749-0900\n\n{TIP_TARIFAS}",
+                           reply_markup=main_menu_keyboard)
+        return ConversationHandler.END
+
+    # Lineas Delta
+    sentido = 'ida a la isla' if consulta['direccion'] == 'ida' else 'vuelta a tigre'
+    await update.message.reply_text(f"Estos son los horarios de {sentido} en época {consulta['epoca']}.")
+    await context.bot.send_photo(
+        chat_id, open(LINEAS_DELTA_FOTOS[(consulta['direccion'], consulta['epoca'])], "rb"))
+    await context.bot.send_message(chat_id, TIP_TARIFAS, reply_markup=main_menu_keyboard)
+    return ConversationHandler.END
+
+
 async def colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     '''
     Seleccion de empresas de colectiva para pedir horario
     '''
     #user = update.effective_user
     #update_user_experience(user.id, 'colectivas')
+    teclado = [["Jilguero", "Interisleña", "Lineas Delta"], ["Tarifas"]]
+    # El atajo a la última consulta va en la primera fila: para el que viaja
+    # siempre por el mismo lado, el horario queda a un tap en vez de tres.
+    ultima = ultima_colectiva(update.effective_user.id) if update.effective_user else None
+    if ultima:
+        teclado.insert(0, ["🔁 " + ultima])
     await update.message.reply_text("""Elegí la empresa de lancha colectiva:\n
             - <b>Jilguero</b>   <i> va por el Carapachay-Angostura</i>
             - <b>Interisleña</b>   <i> Sarmiento, San Antonio y muchos más</i>
             - <b>Lineas Delta</b>   <i> Caraguatá, Canal Arias, Paraná Miní</i>""",
                                     parse_mode='HTML',
                                     reply_markup=ReplyKeyboardMarkup(
-                                        [["Jilguero", "Interisleña", "Lineas Delta"], ["Tarifas"]],
+                                        teclado,
                                         one_time_keyboard=True,
                                         input_field_placeholder="Empresa de lanchas"))
-    
+
     # Return to ANSWER_colectivas state to handle the selection
     return ANSWER_colectivas
-
 async def answer_colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     '''
     Maneja la selección de la empresa de lancha colectiva
@@ -1078,6 +1268,13 @@ async def answer_colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 
     if "tarifa" in user_response:
         return await tarifas_colectivas(update, context)
+
+    # El botón de repetir ("🔁 Jilguero vuelta") y cualquier mensaje que ya traiga
+    # la consulta completa se contestan de una, sin volver a preguntar.
+    etiqueta = parsear_colectiva(update.message.text)
+    if etiqueta:
+        return await responder_colectiva(update, context, etiqueta)
+
     if "jilguero" in user_response:
         return await Jilguero(update, context)
     elif "interisleña" in user_response or "interislena" in user_response:
@@ -1090,10 +1287,6 @@ async def answer_colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) 
             reply_markup=main_menu_keyboard
         )
         return ConversationHandler.END
-
-TIP_TARIFAS = "💲 Para ver las tarifas de las lanchas colectivas escribí /tarifas"
-
-
 async def tarifas_colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     '''
     Tarifas vigentes de las lanchas colectivas
@@ -1114,39 +1307,21 @@ async def Interislena(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
     return ANSWER_interislena
 
 async def answer_interislena(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    chat_id = update.effective_chat.id
     user_response = update.message.text.lower()
     # El Museo va primero: es el recorrido mas pedido y no depende de temporada,
     # el cartel del muelle es uno solo para todo el año.
     if 'museo' in user_response or 'sarmiento' in user_response:
-        await context.bot.send_message(chat_id, texto_museo(html=True), parse_mode='HTML')
-        time.sleep(1)
-        await context.bot.send_message(
-            chat_id,
-            "Si ves que hay algún horario incorrecto o información a corregir, no dudes en mandarle un mensajito al equipo Deltix\n\n" + TIP_TARIFAS,
-            reply_markup=main_menu_keyboard)
-        return ConversationHandler.END
+        return await responder_colectiva(update, context, 'Museo Sarmiento')
     if 'invierno' in user_response:
-        await context.bot.send_photo(chat_id, open(interislena_ida_invierno_path, "rb"))
-        await context.bot.send_message(chat_id, f"Estos son los horarios de {user_response} de Interisleña. Si ves que hay algún horario incorrecto o información a corregir, no dudes en mandarle un mensajito al equipo Deltix")
-        time.sleep(1)
-        await context.bot.send_message(chat_id, f"Siempre recomiendo llamar antes a la empresa porque los horarios suelen cambiar. El teléfono es 4749-0900\n\n{TIP_TARIFAS}",
-                           reply_markup=main_menu_keyboard)
-        return ConversationHandler.END
+        return await responder_colectiva(update, context, 'Interisleña invierno')
     elif 'verano' in user_response:
-        await context.bot.send_photo(chat_id, open(interislena_ida_verano_path, "rb"))
-        await context.bot.send_message(chat_id, f"Estos son los horarios de {user_response} de Interisleña. Si ves que hay algún horario incorrecto o información a corregir, no dudes en mandarle un mensajito al equipo Deltix")
-        time.sleep(1)
-        await context.bot.send_message(chat_id, f"Siempre recomiendo llamar antes a la empresa porque los horarios suelen cambiar. El teléfono es 4749-0900\n\n{TIP_TARIFAS}",
-                           reply_markup=main_menu_keyboard)
-        return ConversationHandler.END
+        return await responder_colectiva(update, context, 'Interisleña verano')
     else:
         await update.message.reply_text(
             "Perdón no entendí.",
             reply_markup=main_menu_keyboard
         )
         return ConversationHandler.END
-
 async def Jilguero(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     await update.message.reply_text("En qué sentido querés viajar? Ida a la isla o vuelta a Tigre?",
                                     reply_markup=ReplyKeyboardMarkup(
@@ -1156,29 +1331,17 @@ async def Jilguero(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     return ANSWER_jilguero
 
 async def answer_jilguero(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    chat_id = update.effective_chat.id
     user_response = update.message.text.lower()
     if 'ida' in user_response or 'isla' in user_response:
-        await context.bot.send_message(chat_id, f"Estos son los horarios de ida a la isla de Jilguero. Si ves que hay algún horario incorrecto o información a corregir, no dudes en mandarle un mensajito al equipo Deltix")
-        await context.bot.send_photo(chat_id, open(jilguero_ida_path, "rb"))
-        time.sleep(1)
-        await context.bot.send_message(chat_id, f"Siempre recomiendo llamar antes a la empresa porque los horarios suelen cambiar. El teléfono es 4749-0987\n\n{TIP_TARIFAS}",
-                           reply_markup=main_menu_keyboard)
-        return ConversationHandler.END
+        return await responder_colectiva(update, context, 'Jilguero ida')
     elif 'vuelta' in user_response or 'tigre' in user_response:
-        await context.bot.send_message(chat_id, f"Estos son los horarios de vuelta a Tigre de Jilguero. Si ves que hay algún horario incorrecto o información a corregir, no dudes en mandarle un mensajito al equipo Deltix")
-        await context.bot.send_photo(chat_id, open(jilguero_vuelta_path, "rb"))
-        time.sleep(1)
-        await context.bot.send_message(chat_id, f"Siempre recomiendo llamar antes a la empresa porque los horarios suelen cambiar. El teléfono es 4749-0987\n\n{TIP_TARIFAS}",
-                           reply_markup=main_menu_keyboard)
-        return ConversationHandler.END
+        return await responder_colectiva(update, context, 'Jilguero vuelta')
     else:
         await update.message.reply_text(
             "Perdón no entendí.",
             reply_markup=main_menu_keyboard
         )
         return ConversationHandler.END
-
 async def LineasDelta(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     # Ask user for direction (Ida or Vuelta)
     await update.message.reply_text(
@@ -1215,9 +1378,8 @@ async def direction(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     return ANSWER_schedule
 
 async def schedule(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    chat_id = update.effective_chat.id
     user_choice = update.message.text.lower()
-    
+
     if "escolar" in user_choice and "no" not in user_choice:
         context.user_data['epoca'] = 'escolar'
     elif "no escolar" in user_choice:
@@ -1225,25 +1387,10 @@ async def schedule(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     else:
         await update.message.reply_text("Por favor, elegí 'Escolar' o 'No escolar'.")
         return ANSWER_schedule
-    
-    await update.message.reply_text(f"Estos son los horarios de {context.user_data['direction']} en época {context.user_data['epoca']}.")
-    
-    # Send the appropriate image based on the user choices
-    if context.user_data['direction'] == 'ida a la isla':
-        if context.user_data['epoca'] == 'escolar':
-            await context.bot.send_photo(chat_id, open(lineas_delta_ida_escolar_path, "rb"))
-        else:  # 'no escolar'
-            await context.bot.send_photo(chat_id, open(lineas_delta_ida_no_escolar_path, "rb"))
-    else:  # 'vuelta a tigre'
-        if context.user_data['epoca'] == 'escolar':
-            await context.bot.send_photo(chat_id, open(lineas_delta_vuelta_escolar_path, "rb"))
-        else:  # 'no escolar'
-            await context.bot.send_photo(chat_id, open(lineas_delta_vuelta_no_escolar_path, "rb"))
 
-    await context.bot.send_message(chat_id, TIP_TARIFAS, reply_markup=main_menu_keyboard)
-    return ConversationHandler.END
-
-
+    direccion = 'ida' if context.user_data['direction'] == 'ida a la isla' else 'vuelta'
+    etiqueta = 'Lineas Delta %s %s' % (direccion, context.user_data['epoca'])
+    return await responder_colectiva(update, context, etiqueta)
 async def suscribirme(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     '''
     Permite al usuario elegir a qué suscribirse: mareas, hidrografia o windguru

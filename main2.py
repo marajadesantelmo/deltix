@@ -56,6 +56,7 @@ HANDLER_RESPONSE_TYPES = {
     "charlar":          "llm",
     "llm_fallback":     "llm",
     "nivel_agua":       "llm",
+    "colectiva_directa": "colectivas",
     "agenda_rio":       "agenda",
     "amanita":          "agenda",
     "alfareria":        "agenda",
@@ -307,6 +308,25 @@ async def unknown_command(update, context):
     await tracked_reply(update, COMANDOS_MSG)
     log_tg_interaction(user_id, user_input, "social", COMANDOS_MSG)
     return ConversationHandler.END
+
+
+# -- Consulta de colectivas completa en un solo mensaje ----------------------
+# "jilguero vuelta" o "lineas delta ida escolar" se contestan sin los tres
+# pasos, igual que el boton de repetir la ultima consulta. El filtro usa el
+# mismo parser que el flujo, asi que solo dispara cuando la consulta esta
+# completa: "interislena" sola sigue yendo al flujo, que pregunta la temporada.
+class _FiltroColectivaCompleta(filters.MessageFilter):
+    def filter(self, message):
+        return bool(message.text and parsear_colectiva(message.text))
+
+
+FILTRO_COLECTIVA_COMPLETA = _FiltroColectivaCompleta()
+
+
+async def colectiva_directa(update, context):
+    """Consulta de colectivas que ya viene completa: se contesta de una."""
+    return await responder_colectiva(update, context,
+                                     parsear_colectiva(update.message.text))
 
 
 # -- Estado del agua: sube o baja ---------------------------------------------
@@ -586,6 +606,9 @@ if __name__ == '__main__':
         # Tarifas: antes del handler "contiene colectiva", así "tarifa de la colectiva" va a tarifas.
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)(.*\btarifas?\b.*)'), tarifas_colectivas)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)(?=.*\b(cu[aá]nto)\b)(?=.*\b(sale|cuesta|cobran|vale)\b)(?=.*\b(lanchas?|colectivas?|pasajes?|boletos?)\b).*'), tarifas_colectivas)),
+        # Consulta completa en un mensaje: va despues de tarifas, asi
+        # "tarifas de jilguero" sigue contestando tarifas.
+        wrap_handler_with_tracking(MessageHandler(FILTRO_COLECTIVA_COMPLETA, colectiva_directa)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'^(Agenda|agenda|AGENDA|actividades|emprendimientos)$'), agenda_rio)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'^(Gracias|gracias|GRACIAS)$'), de_nada)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)^interisle[nñ]a$'), Interislena)),
