@@ -216,6 +216,12 @@ class ContextManager:
             print(f"Error formatting weather data: {e}")
             return "Información del clima no disponible."
 
+# Historial que se le pasa al modelo. Mismos numeros que la web (web_app.py),
+# para que las dos versiones del bot se comporten igual.
+HISTORY_MAX_MSGS  = 6    # ultimos 3 intercambios (user+assistant x 3)
+HISTORY_MAX_CHARS = 250  # truncar cada mensaje para no inflar el prompt
+
+
 class LLMClient:
     """Handles interactions with the LLM."""
     def __init__(self, client, retries=3, delay=2):
@@ -242,11 +248,20 @@ class LLMClient:
             else:
                 conversation_id_value = conversation_id
 
+            # Se pide `role` ademas de `content`, y se devuelve en orden cronologico.
+            # Antes traia solo el texto con ORDER BY created_at DESC, asi que el
+            # modelo recibia el historial al reves y sin saber que linea era del
+            # usuario y cual suya.
+            # El desempate por `id` es necesario: created_at tiene resolucion de
+            # un segundo y la pregunta y su respuesta suelen caer en el mismo.
+            # Se pide una fila extra porque el mensaje que estamos contestando ya
+            # quedo guardado y se descarta mas abajo.
             cursor.execute(
-                "SELECT content FROM chat_history WHERE conversation_id = %s ORDER BY created_at DESC LIMIT 5",
+                "SELECT role, content FROM chat_history WHERE conversation_id = %s "
+                f"ORDER BY created_at DESC, id DESC LIMIT {HISTORY_MAX_MSGS + 1}",
                 (conversation_id_value,)
             )
-            chat_history = [row for row in cursor.fetchall()]
+            chat_history = list(reversed(cursor.fetchall()))
         except Exception as e:
             print(f"MySQL unavailable, proceeding without chat history: {e}")
 
@@ -279,11 +294,32 @@ class LLMClient:
             "Si no tenés el dato, decilo honestamente y sugerí las palabras clave: clima, mareas, windguru, "
             "colectivas, almaceneras, hidrografia, actividades."
         )
-        history_text = str(chat_history) if chat_history else "Sin historial disponible."
-        messages = [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": f"Ultimo mensaje del usuario: {user_input}\n\nContexto:\n{context}\n\nHistorial de chat con el usuario:\n{history_text}"},
-        ]
+        # El historial va como mensajes con su propio rol, no embutido en el prompt,
+        # que es como ya lo hace la web. Con el formato anterior ("[('si',),
+        # ('/memes',)]") los seguimientos del estilo "y domingos?", "e invierno?" o
+        # "eso es alto?" llegaban sin nada que los anclara.
+        historial = []
+        for role, content in chat_history:
+            if not content:
+                continue
+            historial.append({
+                "role": "assistant" if role == "assistant" else "user",
+                "content": str(content)[:HISTORY_MAX_CHARS],
+            })
+
+        # main2.py guarda el mensaje del usuario al entrar al handler, antes de que
+        # llegue hasta aca, asi que la ultima fila del historial es la pregunta que
+        # estamos contestando: se saca para no mandarsela dos veces al modelo.
+        if (historial and historial[-1]["role"] == "user"
+                and historial[-1]["content"] == str(user_input or "")[:HISTORY_MAX_CHARS]):
+            historial.pop()
+
+        messages = [{"role": "system", "content": system_prompt}]
+        messages.extend(historial[-HISTORY_MAX_MSGS:])
+        messages.append({
+            "role": "user",
+            "content": f"Ultimo mensaje del usuario: {user_input}\n\nContexto:\n{context}",
+        })
 
         for attempt in range(self.retries):
             try:
