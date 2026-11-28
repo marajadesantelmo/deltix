@@ -3,6 +3,7 @@ import pandas as pd
 import nest_asyncio
 import os
 import re
+import difflib
 import unicodedata
 import csv
 import asyncio
@@ -216,6 +217,76 @@ def _normalizar_comando(texto):
     return unicodedata.normalize("NFD", t).encode("ascii", "ignore").decode("ascii")
 
 
+def _normalizar_texto(texto):
+    """'Familia Isleña' -> 'familia islena'. Minusculas, sin acentos ni signos."""
+    t = (texto or "").strip().lower()
+    t = unicodedata.normalize("NFD", t).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]+", " ", t)).strip()
+
+
+def _sinonimos():
+    """Mensaje suelto (normalizado) -> funcion que lo atiende.
+
+    Son las etiquetas de los teclados y las palabras que la gente escribe sola.
+    Los regex de message_handlers cubren muchas, pero son sensibles a acentos y
+    a la forma exacta: 'Familia Isleña' no matchea '^familia islena$' por la ñ,
+    'Kayaks' no matchea '^canaveralkayaks$', y las 22 etiquetas de AGENDA_KEYBOARD
+    solo se entienden dentro del flujo de la agenda. Escritas en frio caian al LLM.
+
+    Las etiquetas de la agenda van todas a answer_agenda, que ya hace el match por
+    substring y es el unico lugar que tiene las 22: evita duplicar las fichas.
+    """
+    tabla = {
+        "mareas": mareas, "marea": mareas, "mares": mareas,
+        "pleamar": mareas, "bajamar": mareas,
+        "windguru": windguru, "viento": windguru, "windy": windguru,
+        "hidrografia": hidrografia,
+        "colectivas": colectivas, "colectiva": colectivas, "colectivos": colectivas,
+        "lanchas": colectivas, "lancha": colectivas,
+        "jilguero": Jilguero, "interislena": Interislena,
+        "lineas delta": LineasDelta, "lineasdelta": LineasDelta,
+        "almaceneras": almaceneras, "almacenera": almaceneras, "almacen": almaceneras,
+        "tarifas": tarifas_colectivas, "tarifa": tarifas_colectivas,
+        "precios": tarifas_colectivas, "precio": tarifas_colectivas,
+        "memes": memes, "meme": memes,
+        "agenda": agenda_rio, "actividades": agenda_rio, "emprendimientos": agenda_rio,
+        "suscribirme": suscribirme, "desuscribirme": desuscribirme,
+        "informacion": informacion, "colaborar": colaborar, "mensajear": mensaje_trigger,
+    }
+    # Las 22 etiquetas de AGENDA_KEYBOARD, con las variantes cortas que la gente
+    # escribe. Todas al mismo handler.
+    for etiqueta in ("amanita", "alfareria", "la busqueda", "busqueda", "kayaks",
+                     "kayak", "masajes", "masaje", "familia islena", "mimbre",
+                     "chiricote", "frutales", "frutal", "dulceras", "dulcera",
+                     "vivero", "nahuel", "aguariba", "lena", "agua", "sublinor",
+                     "yoga", "igarape delta", "igarape", "fletes", "flete",
+                     "viajes vita", "oscar t", "electricista", "globo rojo"):
+        tabla[etiqueta] = answer_agenda
+    return tabla
+
+
+def _resolver_sinonimo(texto):
+    """Funcion que atiende `texto`, o None si no es una palabra conocida.
+
+    Primero match exacto del mensaje entero normalizado; despues, para mensajes de
+    una o dos palabras, tolerancia a un typo de teclado de celular ('mares',
+    'wikdguru', 'mareaa'). El limite de palabras es lo que evita que una pregunta
+    de verdad ('como va a estar el agua hoy?') se coma un atajo: esa tiene que
+    seguir yendo al LLM.
+    """
+    norm = _normalizar_texto(texto)
+    if not norm:
+        return None
+    tabla = _sinonimos()
+    if norm in tabla:
+        return tabla[norm]
+    if len(norm.split()) <= 2 and len(norm) >= 5:
+        cerca = difflib.get_close_matches(norm, list(tabla), n=1, cutoff=0.85)
+        if cerca:
+            return tabla[cerca[0]]
+    return None
+
+
 async def unknown_command(update, context):
     """Comandos que no matchearon ningún CommandHandler.
 
@@ -270,6 +341,14 @@ async def llm_fallback(update, context):
         await tracked_reply(update, msg)
         log_tg_interaction(user_id, user_input, "social", msg)
         return ConversationHandler.END
+
+    # Ultimo rescate antes del LLM: puede ser una etiqueta de teclado o una palabra
+    # clave que ningun regex matcheo por un acento, una forma corta o un typo
+    # ("Mareas", "Mares", "Lanchas", "Familia Isleña", "Kayaks", "Electricista").
+    # El LLM contestaba de memoria lo que el bot ya sabe contestar con datos.
+    _fn = _resolver_sinonimo(user_input)
+    if _fn is not None:
+        return await _fn(update, context)
 
     # Create a task to send "Dejame pensar..." after 3 seconds
     thinking_message_task = asyncio.create_task(
@@ -418,6 +497,10 @@ if __name__ == '__main__':
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)^[\s¿¡]*(men[uú]|opciones|comandos|ayuda|help)[\s!?.¿¡]*$'), menu)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i).*\b(men[uú]|opciones)\b.*'), menu)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i).*\b(qu[eé]|cu[aá]les)\b.*\b(comandos|opciones|pod[eé]s\s+hacer|sab[eé]s\s+hacer|puedo\s+(pedir|preguntar|consultar))\b.*'), menu)),
+        # San Fernando: la tabla de Hidrografia es justamente la de esa estacion, asi
+        # que "mareas en san fernando" se contesta con la tabla y no con el grafico
+        # del INA. Va antes de los handlers de mareas, que matchean 'mareas' sola.
+        wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)(?=.*\bsan fernando\b)(?=.*\b(mareas?|pleamar|bajamar|altura|nivel)\b).*'), hidrografia)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'^(Mareas|mareas|MAREAS|Marea|marea|MAREA)$'), mareas)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)^windgur[uú]$'), windguru)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'^(Desuscribirme|desuscribirme|DESUSCRIBIRME)$'), desuscribirme)),
@@ -533,10 +616,13 @@ if __name__ == '__main__':
                                           CommandHandler('start', timeout_handler),
                                           CommandHandler('menu', timeout_handler)],
         },
-        # LLM fallback handler
-        # El fallback de texto excluye comandos para que, estando dentro de un flujo,
-        # un /comando válido siga cayendo en su CommandHandler (que viene en `handlers`).
-        fallbacks=[MessageHandler(filters.TEXT & ~filters.COMMAND, llm_fallback)] + handlers,
+        # `handlers` ya termina con llm_fallback y unknown_command, en ese orden, asi
+        # que alcanza con pasarlo tal cual: primero los handlers especificos y el LLM
+        # al final, que es lo que "fallback" quiere decir. Antes llm_fallback iba
+        # adelante de la lista y se comia todo lo que el estado no matcheaba: estando
+        # dentro de un flujo, "Mareas" o "Windguru" no llegaban nunca a su handler y
+        # los contestaba el LLM de memoria.
+        fallbacks=handlers,
         conversation_timeout=600,
     ))
 

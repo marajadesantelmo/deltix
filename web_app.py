@@ -266,6 +266,22 @@ def _es_click_de_chip(text, temporal=_CHIP_TEMPORAL, question=_CHIP_QUESTION,
             and not any(q in text for q in question))
 
 
+# San Fernando: la tabla de Hidrografia es justamente la de esa estacion, asi que
+# cuando el usuario la nombra y pregunta por marea o altura, la respuesta fija lo
+# contesta entero (hora, altura y banda de las dos mareas). Esto esquiva el filtro
+# de chip a proposito: estas preguntas vienen escritas a mano ("mareas hoy san
+# fernando", "hora y altura pleamar san fernando", "evolucion marea hoy en san
+# fernando") y caian al LLM, que tenia la misma tabla en el contexto pero podia
+# leerla mal. Sin la estacion nombrada no cambia nada: una pregunta de mareas sin
+# lugar sigue yendo por donde iba.
+_SAN_FERNANDO_AGUA_RE = re.compile(r'\b(mareas?|pleamar|bajamar|altura|nivel)\b')
+
+
+def _pide_san_fernando(text):
+    """True si el mensaje nombra San Fernando y pregunta por la marea o la altura."""
+    return 'san fernando' in text and bool(_SAN_FERNANDO_AGUA_RE.search(text))
+
+
 # Intencion de "nivel / estado del agua" para decidir si cargar la tabla de mareas
 # al contexto del LLM. Va como regex y no como lista de keywords porque las listas
 # de tides/hidrografia tambien rutean la respuesta fija: agregarles frases para
@@ -1020,7 +1036,8 @@ def detect_quick_response(user_input):
             return {"reply": _reply, "images": [], "quick_replies": ["🌊 Mareas INA", "🌬️ WindGurú"], "type": "clima"}
         # else: pregunta natural ("¿Va a hacer calor mañana?") → cae al LLM con contexto
 
-    if any(k in text for k in KEYWORDS_NORM["hidrografia"]) and _es_click_de_chip(text):
+    if ((any(k in text for k in KEYWORDS_NORM["hidrografia"]) and _es_click_de_chip(text))
+            or _pide_san_fernando(text)):
         validity = load_validity_text()
         resp = {"reply": format_hidrografia(), "images": [],
                 "quick_replies": ["🌊 Mareas INA", "🌤️ Clima", "🌬️ WindGurú"],
