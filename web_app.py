@@ -9,7 +9,7 @@ import smtplib
 import time
 from collections import defaultdict
 from email.message import EmailMessage
-from datetime import datetime
+from datetime import datetime, timedelta
 from hora_local import ahora
 from flask import Flask, request, jsonify, render_template, session, send_from_directory, make_response
 from flask_limiter import Limiter
@@ -21,6 +21,7 @@ from tarifas_colectivas import texto_tarifas
 from niveles_agua import ESCALA_PARA_LLM, frase
 from mareas_frescura import (aviso_tabla_vieja, aviso_png_viejo,
                              instruccion_para_llm)
+import estado_marea
 
 try:
     from tokens import openrouter_key, telegram_token, gmail_token
@@ -31,6 +32,20 @@ except ImportError:
 
 app = Flask(__name__)
 app.secret_key = telegram_token[:32]
+
+# La cookie de sesion duraba lo que la ventana del navegador: de 122 sesiones de un
+# mes, 3 llegaban al dia siguiente. Eso dejaba sin memoria al que consulta todos los
+# dias (no habia donde guardarle la ultima consulta) y hacia que cada visita contara
+# como una persona nueva en las metricas. Permanente, el session_id sobrevive al
+# cierre del navegador y pasa a identificar a alguien que vuelve.
+app.permanent_session_lifetime = timedelta(days=30)
+
+
+@app.before_request
+def _sesion_permanente():
+    """Marca la sesion como permanente en cada request, asi Flask le renueva el
+    vencimiento al que sigue usando el bot."""
+    session.permanent = True
 
 # Tincho: bot de la UNDelta, montado en /tincho (ver tincho/README.md).
 # Si falla su carga, Deltix sigue funcionando igual.
@@ -147,7 +162,8 @@ KEYWORDS = {
                     'esta baja', 'está baja', 'esta alta', 'está alta',
                     'como va a estar el agua', 'cómo va a estar el agua',
                     'como esta el agua', 'cómo está el agua', 'como estara el agua',
-                    'cómo estará el agua', 'va a estar el agua'],
+                    'cómo estará el agua', 'va a estar el agua', 'hay mas agua', 'hay menos agua',
+                    'como esta el rio', 'como esta el parana'],
     "agenda":      ['agenda', 'actividades', 'emprendimientos', 'agenda del rio', 'agenda del río'],
     # 'viento' mantenido aquí (único lugar), 'wind' removido — inglés innecesario
     "windguru":    ['windguru', 'viento'],
@@ -281,6 +297,24 @@ def _pide_san_fernando(text):
     """True si el mensaje nombra San Fernando y pregunta por la marea o la altura."""
     return 'san fernando' in text and bool(_SAN_FERNANDO_AGUA_RE.search(text))
 
+
+# Marcadores de un dia que no es hoy. La tabla de Hidrografia trae la proxima
+# pleamar y la proxima bajamar, no un pronostico, asi que "¿como va a estar el agua
+# el sabado?" no se puede contestar con ella y sigue yendo al LLM. 'hoy', 'ahora',
+# 'tarde' y 'noche' NO entran: esos si caen dentro de las dos mareas que hay.
+_OTRO_DIA = ['manana', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes',
+             'sabado', 'domingo', 'semana', 'proximo', 'proxima', 'finde',
+             'feriado', 'mes', 'dias']
+
+
+# "hoy va a estar alta el agua?" no entra en las frases de arriba porque el
+# adjetivo va entre el verbo y el sustantivo, y es de las formas que mas se
+# repiten en el log. Se exige que el mensaje nombre el agua, el rio o la marea,
+# asi "va a estar alta la temperatura" no cae aca.
+_AGUA_NIVEL_RE = re.compile(
+    r'(?=.*\b(agua|rio|marea)\b)'
+    r'.*\b(esta|estara|va a estar|queda|anda)\b'
+    r'.*\b(alta|alto|baja|bajo|subiendo|bajando|creciendo)\b')
 
 # Intencion de "nivel / estado del agua" para decidir si cargar la tabla de mareas
 # al contexto del LLM. Va como regex y no como lista de keywords porque las listas
@@ -738,6 +772,155 @@ def handle_memes_flow(user_input):
     return None
 
 
+_COL_NOTE = "La comunidad Deltix se fortalece por el aporte de habitantes de la isla 🌿"
+
+
+def _etiqueta_colectivas(c):
+    """'Jilguero vuelta', 'Interisleña ida invierno', 'Museo Sarmiento'."""
+    if c.get('museo'):
+        return "Museo Sarmiento"
+    if c.get('linea') == 'jilguero':
+        return "Jilguero %s" % c['direccion']
+    if c.get('linea') == 'interislena':
+        return "Interisleña %s %s" % (c['direccion'], c.get('temporada', 'invierno'))
+    return "Líneas Delta %s %s" % (c['direccion'],
+                                   c.get('periodo', 'escolar').replace('_', ' '))
+
+
+def _chip_ultima_consulta():
+    """Chip para repetir la última consulta de colectivas, o None si no hay.
+
+    El que viaja todos los días repetía los tres pasos (colectivas → línea →
+    ida/vuelta) cinco o seis veces por día: en el log hay sesiones que son solo eso,
+    la misma secuencia una y otra vez. Con el chip es un tap. Sobrevive al cierre
+    del navegador porque la cookie de sesión es permanente.
+    """
+    ultima = session.get('col_ultima')
+    if not ultima:
+        return None
+    return "🔁 %s" % _etiqueta_colectivas(ultima)
+
+
+def _parsear_colectivas(text):
+    """Consulta completa en un solo mensaje → dict, o None si falta algún dato.
+
+    Cubre el click en el chip de la última consulta ('🔁 Jilguero vuelta', que llega
+    acá sin el emoji porque _norm lo descarta) y también lo escrito a mano
+    ('jilguero vuelta'). Se exige la combinación completa: si falta la temporada de
+    Interisleña o el período de Líneas Delta devuelve None y el flujo pregunta como
+    siempre, en vez de adivinar por el usuario.
+
+    'ida' y 'vuelta' van con word boundary: con substring, 'ida' matchearía
+    "comida" y "salida".
+    """
+    if 'museo' in text and any(k in text for k in KEYWORDS_NORM["interislena"]):
+        return {'linea': 'interislena', 'museo': True}
+    if re.search(r'\bida\b', text):
+        direccion = 'ida'
+    elif re.search(r'\bvuelta\b', text):
+        direccion = 'vuelta'
+    else:
+        return None
+    if any(k in text for k in KEYWORDS_NORM["jilguero"]):
+        return {'linea': 'jilguero', 'direccion': direccion}
+    if any(k in text for k in KEYWORDS_NORM["interislena"]):
+        if 'invierno' in text:
+            return {'linea': 'interislena', 'direccion': direccion, 'temporada': 'invierno'}
+        if 'verano' in text:
+            return {'linea': 'interislena', 'direccion': direccion, 'temporada': 'verano'}
+        return None
+    if any(k in text for k in KEYWORDS_NORM["lineasdelta"]):
+        if 'no escolar' in text:
+            return {'linea': 'lineasdelta', 'direccion': direccion, 'periodo': 'no_escolar'}
+        if 'escolar' in text:
+            return {'linea': 'lineasdelta', 'direccion': direccion, 'periodo': 'escolar'}
+        return None
+    return None
+
+
+def _respuesta_colectivas(c):
+    """Respuesta final de colectivas y, de paso, la guarda como última consulta.
+
+    Es el único lugar donde se arma el horario, así que el chip de repetir y los
+    tres pasos del flujo dan exactamente lo mismo.
+    """
+    session.pop('col', None)
+    session['col_ultima'] = c
+    session.modified = True
+
+    if c.get('museo'):
+        return {"reply": texto_museo(), "images": [],
+                "quick_replies": ["📞 Interisleña: 4749-0900",
+                                  "💲 Tarifas", "✏️ Sugerí una modificación"]}
+
+    linea, direccion = c['linea'], c['direccion']
+
+    if linea == 'jilguero':
+        return {
+            "reply": f"Jilguero — {direccion.capitalize()} 🚢",
+            "images": [f"/img/colectivas/jilguero_{direccion}.png"],
+            "quick_replies": ["💲 Tarifas", "✏️ Sugerí una modificación"],
+            "note": _COL_NOTE
+        }
+
+    if linea == 'interislena':
+        temporada = c.get('temporada', 'invierno')
+        temp_label = temporada.capitalize()
+        if direccion == 'ida':
+            return {
+                "reply": f"Interisleña — Ida — {temp_label} ⛵\nSalidas desde Tigre hacia las islas:",
+                "images": [f"/img/colectivas/interislena_ida_{temporada}.png"],
+                "quick_replies": [
+                    "¿Horarios de vuelta de Interisleña?",
+                    "📞 Interisleña: 4749-0900",
+                    "💲 Tarifas", "✏️ Sugerí una modificación"
+                ],
+                "note": _COL_NOTE
+            }
+        # vuelta — respuesta textual con recorridos completos del PDF
+        return {
+            "reply": (
+                f"Interisleña — Vuelta — {temp_label} ⛵\n"
+                "Salidas hacia Est. Fluvial Tigre, Muelle 2:\n\n"
+                "🚢 **Río Tigre, Luján, Sarmiento, Capitán hasta Paso del Toro**\n"
+                "L-V: 6:30 / 7:30 / 8:30 / 10:30 / 12:30 / 14:50 / 16:10 / 16:50 / 18:00 / 20:10\n"
+                "Sáb: 6:30 / 7:30 / 8:30 / 9:15 / 10:30 / 11:15 / 12:15 / 12:30 / 13:50 / 15:15 / 16:30 / 18:00 / 19:15 / 20:10\n"
+                "Dom: 7:30 / 9:15 / 10:30 / 11:15 / 12:15 / 12:30 / 13:50 / 15:15 / 16:30 / 18:00 / 19:15 / 20:10\n\n"
+                "🛥️ **Río Tigre, Luján, Sarmiento, Capitán, Paraná de las Palmas**\n"
+                "L-V: 6:30 / 8:30 / 10:30 / 12:30 / 15:00 / 16:50 / 18:00 / 20:00\n"
+                "Sáb: 6:30 / 8:30 / 10:30 / 12:00 / 16:30 / 17:30 / 18:00 / 19:20 / 20:00\n"
+                "Dom: 10:30 / 12:00 / 15:00 / 16:30 / 17:30 / 18:00 / 19:20 / 20:00\n\n"
+                "⛵ **Río Tigre, Luján, Sarmiento, Capitán, Arroyo Antequera**\n"
+                "L-V: 8:00 / 12:30 · Sáb: 8:00 / 11:30 / 18:30 · Dom: 18:00 / 19:30 / 20:00\n\n"
+                "🌿 **Río Tigre, Luján, Sarmiento, Espera hasta Cruz Colorada**\n"
+                "L-V: 7:00 / 12:00 / 18:00 · Sáb: 7:00 / 12:00 / 18:00 / 19:30 · Dom: 19:30\n\n"
+                "🌊 **Río Tigre, Luján, Sarmiento, Capitán, Arroyo Toro**\n"
+                "L-V: 7:30 / 18:00 · Sáb: 7:30 / 11:15 / 18:50 · Dom: 7:30 / 11:15\n\n"
+                "⬆️ **Río Tigre, Luján, Sarmiento, Capitán, Arroyo Rama Negra**\n"
+                "L-V: 7:30 / 18:00 · Sáb: 7:30 / 12:15 / 18:00 / 19:30 · Dom: 7:30 / 12:15 / 19:30\n\n"
+                "🛶 **Río Tigre, Luján, Sarmiento, Capitán, Paraná de las Palmas, Arroyo Felicaria**\n"
+                "L/Ma/V: 6:30 · L-V: 16:50 · Sáb: 6:30 / 12:00 / 16:30 / 20:00 · Dom: 12:00 / 16:30 / 20:00"
+            ),
+            "images": [],
+            "quick_replies": [
+                "¿Horarios completos desde Paso del Toro?",
+                "¿Horarios completos desde Antequera?",
+                "💲 Tarifas", "✏️ Sugerí una modificación"
+            ],
+            "note": _COL_NOTE
+        }
+
+    # lineasdelta
+    periodo = c.get('periodo', 'escolar')
+    label = periodo.replace('_', ' ')
+    return {
+        "reply": f"Líneas Delta — {direccion.capitalize()} — {label.capitalize()} 🛥️",
+        "images": [f"/img/colectivas/lineas_delta_{direccion}_{periodo}.png"],
+        "quick_replies": ["💲 Tarifas", "✏️ Sugerí una modificación"],
+        "note": _COL_NOTE
+    }
+
+
 def handle_colectivas_flow(user_input):
     """
     Maneja el flujo conversacional de colectivas paso a paso.
@@ -767,6 +950,13 @@ def handle_colectivas_flow(user_input):
         if any(p in text for p in specific_patterns):
             return None
 
+    # Consulta completa en un mensaje: el chip "🔁 Jilguero vuelta" de la última
+    # consulta, o alguien que escribe "jilguero vuelta" de una. Va antes del flujo
+    # paso a paso para no preguntarle lo que ya dijo.
+    _completa = _parsear_colectivas(text)
+    if _completa and not _is_taxiflete(text):
+        return _respuesta_colectivas(_completa)
+
     # ── Estamos dentro de un flujo activo ──
     if col:
         step = col.get('step')
@@ -793,11 +983,7 @@ def handle_colectivas_flow(user_input):
             # es uno solo) y cierra el flujo sin preguntar ida o vuelta, porque
             # trae las dos direcciones.
             if 'museo' in text or 'sarmiento' in text:
-                session.pop('col', None)
-                session.modified = True
-                return {"reply": texto_museo(), "images": [],
-                        "quick_replies": ["📞 Interisleña: 4749-0900",
-                                          "💲 Tarifas", "✏️ Sugerí una modificación"]}
+                return _respuesta_colectivas({'linea': 'interislena', 'museo': True})
             if 'invierno' in text:
                 session['col'] = {**col, 'step': 'direccion', 'temporada': 'invierno'}
                 session.modified = True
@@ -831,82 +1017,23 @@ def handle_colectivas_flow(user_input):
                 return {"reply": "Por favor elegí una opción:", "images": [],
                         "quick_replies": ["Ida", "Vuelta"]}
 
-            linea = col.get('linea')
-            session.pop('col', None)
-            session.modified = True
-
-            _col_note = "La comunidad Deltix se fortalece por el aporte de habitantes de la isla 🌿"
-
-            if linea == 'jilguero':
-                return {
-                    "reply": f"Jilguero — {direccion.capitalize()} 🚢",
-                    "images": [f"/img/colectivas/jilguero_{direccion}.png"],
-                    "quick_replies": ["💲 Tarifas", "✏️ Sugerí una modificación"],
-                    "note": _col_note
-                }
-            if linea == 'interislena':
-                temporada = col.get('temporada', 'invierno')
-                temp_label = temporada.capitalize()
-                if direccion == 'ida':
-                    return {
-                        "reply": f"Interisleña — Ida — {temp_label} ⛵\nSalidas desde Tigre hacia las islas:",
-                        "images": [f"/img/colectivas/interislena_ida_{temporada}.png"],
-                        "quick_replies": [
-                            "¿Horarios de vuelta de Interisleña?",
-                            "📞 Interisleña: 4749-0900",
-                            "💲 Tarifas", "✏️ Sugerí una modificación"
-                        ],
-                        "note": _col_note
-                    }
-                else:  # vuelta — respuesta textual con recorridos completos del PDF
-                    return {
-                        "reply": (
-                            f"Interisleña — Vuelta — {temp_label} ⛵\n"
-                            "Salidas hacia Est. Fluvial Tigre, Muelle 2:\n\n"
-                            "🚢 **Río Tigre, Luján, Sarmiento, Capitán hasta Paso del Toro**\n"
-                            "L-V: 6:30 / 7:30 / 8:30 / 10:30 / 12:30 / 14:50 / 16:10 / 16:50 / 18:00 / 20:10\n"
-                            "Sáb: 6:30 / 7:30 / 8:30 / 9:15 / 10:30 / 11:15 / 12:15 / 12:30 / 13:50 / 15:15 / 16:30 / 18:00 / 19:15 / 20:10\n"
-                            "Dom: 7:30 / 9:15 / 10:30 / 11:15 / 12:15 / 12:30 / 13:50 / 15:15 / 16:30 / 18:00 / 19:15 / 20:10\n\n"
-                            "🛥️ **Río Tigre, Luján, Sarmiento, Capitán, Paraná de las Palmas**\n"
-                            "L-V: 6:30 / 8:30 / 10:30 / 12:30 / 15:00 / 16:50 / 18:00 / 20:00\n"
-                            "Sáb: 6:30 / 8:30 / 10:30 / 12:00 / 16:30 / 17:30 / 18:00 / 19:20 / 20:00\n"
-                            "Dom: 10:30 / 12:00 / 15:00 / 16:30 / 17:30 / 18:00 / 19:20 / 20:00\n\n"
-                            "⛵ **Río Tigre, Luján, Sarmiento, Capitán, Arroyo Antequera**\n"
-                            "L-V: 8:00 / 12:30 · Sáb: 8:00 / 11:30 / 18:30 · Dom: 18:00 / 19:30 / 20:00\n\n"
-                            "🌿 **Río Tigre, Luján, Sarmiento, Espera hasta Cruz Colorada**\n"
-                            "L-V: 7:00 / 12:00 / 18:00 · Sáb: 7:00 / 12:00 / 18:00 / 19:30 · Dom: 19:30\n\n"
-                            "🌊 **Río Tigre, Luján, Sarmiento, Capitán, Arroyo Toro**\n"
-                            "L-V: 7:30 / 18:00 · Sáb: 7:30 / 11:15 / 18:50 · Dom: 7:30 / 11:15\n\n"
-                            "⬆️ **Río Tigre, Luján, Sarmiento, Capitán, Arroyo Rama Negra**\n"
-                            "L-V: 7:30 / 18:00 · Sáb: 7:30 / 12:15 / 18:00 / 19:30 · Dom: 7:30 / 12:15 / 19:30\n\n"
-                            "🛶 **Río Tigre, Luján, Sarmiento, Capitán, Paraná de las Palmas, Arroyo Felicaria**\n"
-                            "L/Ma/V: 6:30 · L-V: 16:50 · Sáb: 6:30 / 12:00 / 16:30 / 20:00 · Dom: 12:00 / 16:30 / 20:00"
-                        ),
-                        "images": [],
-                        "quick_replies": [
-                            "¿Horarios completos desde Paso del Toro?",
-                            "¿Horarios completos desde Antequera?",
-                            "💲 Tarifas", "✏️ Sugerí una modificación"
-                        ],
-                        "note": _col_note
-                    }
-            if linea == 'lineasdelta':
-                periodo = col.get('periodo', 'escolar')
-                label = periodo.replace('_', ' ')
-                return {
-                    "reply": f"Líneas Delta — {direccion.capitalize()} — {label.capitalize()} 🛥️",
-                    "images": [f"/img/colectivas/lineas_delta_{direccion}_{periodo}.png"],
-                    "quick_replies": ["💲 Tarifas", "✏️ Sugerí una modificación"],
-                    "note": _col_note
-                }
+            # El flujo ya junto linea, temporada o periodo en session['col']: la
+            # respuesta y el guardado de la ultima consulta viven en un solo lugar.
+            consulta = {k: v for k, v in col.items() if k != 'step'}
+            consulta['direccion'] = direccion
+            return _respuesta_colectivas(consulta)
 
     # ── Inicio del flujo desde cero ──
     if any(k in text for k in KEYWORDS_NORM["colectivas"]) and not _is_taxiflete(text):
         session['col'] = {'step': 'linea'}
         session.modified = True
+        _chips = ["Jilguero", "Interisleña", "Líneas Delta", "💲 Tarifas"]
+        # El atajo a la última consulta va primero: para el que viaja siempre por el
+        # mismo lado, es la respuesta en un tap en vez de tres.
+        _atajo = _chip_ultima_consulta()
         return {"reply": "¿Qué línea de colectiva querés consultar? 🚢",
                 "images": [],
-                "quick_replies": ["Jilguero", "Interisleña", "Líneas Delta", "💲 Tarifas"]}
+                "quick_replies": ([_atajo] + _chips) if _atajo else _chips}
 
     if any(k in text for k in KEYWORDS_NORM["jilguero"]):
         session['col'] = {'step': 'direccion', 'linea': 'jilguero'}
@@ -1045,6 +1172,22 @@ def detect_quick_response(user_input):
         if validity:
             resp["note"] = validity
         return resp
+
+    # Tendencia del agua ("¿está subiendo?", "¿está alta el agua ahora?", "¿cuándo
+    # empieza a bajar?"): se contesta con la misma tabla de Hidrografía, que ya trae
+    # la próxima pleamar y la próxima bajamar. Antes iba al LLM con la tabla en el
+    # contexto: misma fuente, pero podía leerla mal, y son las preguntas que más se
+    # repiten en el log. Si la tabla no da para contestar —vencida, sin filas, o con
+    # sus dos mareas ya pasadas— estado_marea devuelve vacío y seguimos al LLM, como
+    # antes. Las preguntas por otro día tampoco se contestan acá: la tabla tiene dos
+    # eventos, no un pronóstico.
+    if ((any(k in text for k in KEYWORDS_NORM["nivelrio"]) or _AGUA_NIVEL_RE.search(text))
+            and not any(d in text for d in _OTRO_DIA)):
+        _estado = estado_marea.resumen()
+        if _estado:
+            return {"reply": _estado, "images": [],
+                    "quick_replies": ["⚓️ Mareas Hidrografía", "🌊 Mareas INA", "🌤️ Clima"],
+                    "type": "hidrografia"}
 
     # else de hidrografia: pregunta natural → cae al LLM con la tabla en el contexto
     if (any(k in text for k in KEYWORDS_NORM["tides"])

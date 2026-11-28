@@ -10,6 +10,7 @@ import asyncio
 import random
 from datetime import datetime
 from hora_local import ahora
+import estado_marea
 from tokens import telegram_token
 from deltix_funciones import *
 from llm_connector import get_llm_response, create_conversation, get_db_connection
@@ -54,6 +55,7 @@ HANDLER_RESPONSE_TYPES = {
     "almacenera_selected": "almaceneras",
     "charlar":          "llm",
     "llm_fallback":     "llm",
+    "nivel_agua":       "llm",
     "agenda_rio":       "agenda",
     "amanita":          "agenda",
     "alfareria":        "agenda",
@@ -307,6 +309,71 @@ async def unknown_command(update, context):
     return ConversationHandler.END
 
 
+# -- Estado del agua: sube o baja ---------------------------------------------
+# "esta subiendo?", "hoy va a estar alta el agua?" y "hay mas agua de la
+# habitual?" son de las preguntas que mas se repiten en el log, y se contestan
+# con la tabla de Hidrografia: cual de las dos mareas que vienen es la proxima.
+# Antes las atendia el grafico del INA (que no dice la hora de la pleamar) o el
+# LLM, que tenia la tabla en el contexto pero podia leerla mal, y es un dato que
+# la gente usa para cruzar el rio. estado_marea devuelve '' cuando la tabla no
+# alcanza (vencida, sin filas, o con sus dos mareas ya pasadas): ahi se sigue al
+# LLM, como antes.
+def _flexible(frase):
+    """'esta subiendo' -> 'est[aá] subiendo': tolera el acento del teclado."""
+    mapa = {'a': '[a\u00e1]', 'e': '[e\u00e9]', 'i': '[i\u00ed]',
+            'o': '[o\u00f3]', 'u': '[u\u00fa]'}
+    return ''.join(mapa.get(c, re.escape(c)) for c in frase)
+
+
+NIVEL_AGUA_FRASES = [
+    'va a subir', 'va a bajar', 'va a crecer', 'empieza a subir',
+    'empezar a subir', 'esta subiendo', 'esta bajando', 'sigue subiendo',
+    'sigue bajando', 'sube el agua', 'baja el agua', 'sube el rio',
+    'baja el rio', 'cuando sube', 'cuando baja', 'agua alta', 'agua baja',
+    'el agua esta', 'esta alta', 'esta baja', 'estara alta', 'estara baja',
+    'como esta el agua', 'como va a estar el agua', 'como estara el agua',
+    'va a estar el agua', 'nivel del agua', 'nivel del rio',
+    'altura del agua', 'altura del rio', 'hay mas agua', 'hay menos agua',
+    'como esta el rio', 'como esta el parana',
+]
+NIVEL_AGUA_RE = re.compile(r'(?i)\b(%s)' % '|'.join(_flexible(f) for f in NIVEL_AGUA_FRASES))
+
+# "hoy va a estar alta el agua?": el adjetivo va entre el verbo y el sustantivo,
+# asi que no entra como frase fija. Se exige que el mensaje nombre el agua, el
+# rio o la marea, asi "va a estar alta la temperatura" no cae aca.
+NIVEL_AGUA_ADJ_RE = re.compile(
+    r'(?i)(?=.*\b(agua|r[ií]o|marea)\b)'
+    r'.*\b(est[aá]|estar[aá]|va a estar|queda|anda)\b'
+    r'.*\b(alta|alto|baja|bajo|subiendo|bajando|creciendo)\b')
+
+# Lo que la tabla no cubre: trae solo las dos mareas que vienen, asi que un
+# pronostico para otro dia tiene que seguir yendo al LLM. "hoy", "ahora",
+# "tarde" y "noche" quedan afuera a proposito, que eso si lo contesta la tabla.
+OTRO_DIA = ['manana', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes',
+            'sabado', 'domingo', 'semana', 'proximo', 'proxima', 'finde',
+            'feriado', 'mes', 'dias']
+
+TIP_INA = "\n\n\U0001F4C8 El gr\u00e1fico del INA con la curva completa: /mareas"
+
+
+async def nivel_agua(update, context):
+    """Contesta si el agua sube o baja con la tabla; si no alcanza, pasa al LLM."""
+    user_id    = update.effective_user.id
+    user_input = (update.message.text if update.message else "") or ""
+
+    if any(d in _normalizar_texto(user_input) for d in OTRO_DIA):
+        return await llm_fallback(update, context)
+
+    texto = estado_marea.resumen()
+    if not texto:
+        return await llm_fallback(update, context)
+
+    texto += TIP_INA
+    await tracked_reply(update, texto)
+    log_tg_interaction(user_id, user_input, "hidrografia", texto)
+    return ConversationHandler.END
+
+
 async def llm_fallback(update, context):
     user_id    = update.effective_user.id
     user_input = update.message.text
@@ -501,6 +568,10 @@ if __name__ == '__main__':
         # que "mareas en san fernando" se contesta con la tabla y no con el grafico
         # del INA. Va antes de los handlers de mareas, que matchean 'mareas' sola.
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)(?=.*\bsan fernando\b)(?=.*\b(mareas?|pleamar|bajamar|altura|nivel)\b).*'), hidrografia)),
+        # Estado del agua: respuesta fija de la tabla. Va antes de los
+        # handlers de mareas, que mandan el grafico del INA sin decir la hora
+        # de la proxima pleamar. Si la tabla no alcanza, nivel_agua va al LLM.
+        wrap_handler_with_tracking(MessageHandler(filters.Regex(NIVEL_AGUA_RE) | filters.Regex(NIVEL_AGUA_ADJ_RE), nivel_agua)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'^(Mareas|mareas|MAREAS|Marea|marea|MAREA)$'), mareas)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)^windgur[uú]$'), windguru)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'^(Desuscribirme|desuscribirme|DESUSCRIBIRME)$'), desuscribirme)),
