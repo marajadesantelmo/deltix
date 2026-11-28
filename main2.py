@@ -499,32 +499,37 @@ if __name__ == '__main__':
     # Wrap the conversation handler with tracking
     conv_handler = wrap_handler_with_tracking(ConversationHandler(
         entry_points=handlers,
+        # Todo catch-all de estado lleva ~filters.COMMAND: filters.TEXT tambien matchea
+        # los comandos, asi que un /mareas escrito dentro de un flujo abierto lo atendia
+        # el handler del flujo (el usuario pedia /hidrografia y recibia otro meme), y en
+        # TIMEOUT se lo comia el mensaje de timeout. Sin match en el estado, el comando
+        # cae en `fallbacks`, que incluye `handlers`, y se resuelve en su CommandHandler.
         states={
             ANSWER_charlar: [MessageHandler(filters.Regex(r'^(Si|si|SI|No|no|NO)$'), answer_charlar)],
             ANSWER_meme: [
                 MessageHandler(filters.Regex(r'(?i)\b(s[ií]|dale|otro|m[aá]s|claro|va|quiero|mand[aá])\b'), answer_meme),
-                MessageHandler(filters.TEXT, answer_meme_fallback),
+                MessageHandler(filters.TEXT & ~filters.COMMAND, answer_meme_fallback),
             ],
             ANSWER_meme2: [
                 MessageHandler(filters.Regex(r'(?i)\b(s[ií]|dale|otro|m[aá]s|claro|va|quiero|mand[aá])\b'), answer_meme2),
-                MessageHandler(filters.TEXT, answer_meme_fallback),
+                MessageHandler(filters.TEXT & ~filters.COMMAND, answer_meme_fallback),
             ],
             ANSWER_colaborar: [MessageHandler(filters.Regex(r'^(Mensajear|mensajear|MENSAJEAR|Aportar|aportar|APORTAR)$'), answer_colaborar)],
             ANSWER_mareas_suscribir: [MessageHandler(filters.Regex(r'^(Si|si|SI|No|no|NO)$'), mareas_suscribir)],
             ANSWER_windguru_suscribir: [MessageHandler(filters.Regex(r'^(Si|si|SI|No|no|NO)$'), windguru_suscribir)],
             ANSWER_hidrografia_suscribir: [MessageHandler(filters.Regex(r'^(Si|si|SI|No|no|NO)$'), hidrografia_suscribir)],
-            ANSWER_mensajear: [MessageHandler(filters.TEXT, mensajear)],
+            ANSWER_mensajear: [MessageHandler(filters.TEXT & ~filters.COMMAND, mensajear)],
             ANSWER_desuscribir: [MessageHandler(filters.Regex(r'^(Mareas|MAREAS|mareas|Windguru|WINDGURU|windguru|Hidrografía|HIDROGRAFÍA|hidrografia|Hidrografia)$'), answer_desuscribir)],
             ANSWER_charlar_windguru: [MessageHandler(filters.Regex(r'^(Si|si|SI|No|no|NO)$'), charlar_windguru)],
-            ANSWER_jilguero: [MessageHandler(filters.TEXT, answer_jilguero)],
-            ANSWER_interislena: [MessageHandler(filters.TEXT, answer_interislena)],
-            ANSWER_direction: [MessageHandler(filters.TEXT, direction)],
-            ANSWER_schedule: [MessageHandler(filters.TEXT, schedule)],
-            ANSWER_almacenera_select: [MessageHandler(filters.TEXT, almacenera_selected)],
-            ANSWER_colectivas: [MessageHandler(filters.TEXT, answer_colectivas)],
+            ANSWER_jilguero: [MessageHandler(filters.TEXT & ~filters.COMMAND, answer_jilguero)],
+            ANSWER_interislena: [MessageHandler(filters.TEXT & ~filters.COMMAND, answer_interislena)],
+            ANSWER_direction: [MessageHandler(filters.TEXT & ~filters.COMMAND, direction)],
+            ANSWER_schedule: [MessageHandler(filters.TEXT & ~filters.COMMAND, schedule)],
+            ANSWER_almacenera_select: [MessageHandler(filters.TEXT & ~filters.COMMAND, almacenera_selected)],
+            ANSWER_colectivas: [MessageHandler(filters.TEXT & ~filters.COMMAND, answer_colectivas)],
             ANSWER_suscribirme: [MessageHandler(filters.Regex(r'(?i)^(mareas|hidrograf[ií]a|windgur[uú])$'), answer_suscribirme)],
-            ANSWER_agenda: [MessageHandler(filters.TEXT, answer_agenda)],
-            ConversationHandler.TIMEOUT: [MessageHandler(filters.TEXT, timeout_handler),
+            ANSWER_agenda: [MessageHandler(filters.TEXT & ~filters.COMMAND, answer_agenda)],
+            ConversationHandler.TIMEOUT: [MessageHandler(filters.TEXT & ~filters.COMMAND, timeout_handler),
                                           CommandHandler('start', timeout_handler),
                                           CommandHandler('menu', timeout_handler)],
         },
