@@ -888,7 +888,7 @@ def handle_colectivas_flow(user_input):
     if any(k in text for k in KEYWORDS_NORM["colectivas"]) and not _is_taxiflete(text):
         session['col'] = {'step': 'linea'}
         session.modified = True
-        return {"reply": "¿Qué línea de colectiva querés consultar? 🚢\nTambién tengo las tarifas 💲",
+        return {"reply": "¿Qué línea de colectiva querés consultar? 🚢",
                 "images": [],
                 "quick_replies": ["Jilguero", "Interisleña", "Líneas Delta", "💲 Tarifas"]}
 

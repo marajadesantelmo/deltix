@@ -1060,8 +1060,7 @@ async def colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     await update.message.reply_text("""Elegí la empresa de lancha colectiva:\n
             - <b>Jilguero</b>   <i> va por el Carapachay-Angostura</i>
             - <b>Interisleña</b>   <i> Sarmiento, San Antonio y muchos más</i>
-            - <b>Lineas Delta</b>   <i> Caraguatá, Canal Arias, Paraná Miní</i>
-            - <b>Tarifas</b>   <i> precios de los pasajes (actualización noviembre 2026)</i>""",
+            - <b>Lineas Delta</b>   <i> Caraguatá, Canal Arias, Paraná Miní</i>""",
                                     parse_mode='HTML',
                                     reply_markup=ReplyKeyboardMarkup(
                                         [["Jilguero", "Interisleña", "Lineas Delta"], ["Tarifas"]],
