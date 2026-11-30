@@ -1,0 +1,110 @@
+# -*- coding: utf-8 -*-
+"""Pruebas de proximas_lanchas. Correr desde la raíz: python -m unittest tests.test_proximas_lanchas"""
+
+import os
+import sys
+import unittest
+from datetime import date, datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from proximas_lanchas import (distancia_texto, proximas_lanchas, temporadas,  # noqa: E402
+                              texto_proximas_lanchas, tipo_de_dia)
+
+MUSEO = (-34.3830, -58.5768)          # muelle del Museo Sarmiento, Río Sarmiento
+ESTACION_TIGRE = (-34.4210, -58.5800)
+MUELLE_ESCOBAR = (-34.2468, -58.7309)
+OBELISCO = (-34.6037, -58.3816)
+
+
+class TipoDeDia(unittest.TestCase):
+    def test_semana_y_fin_de_semana(self):
+        self.assertEqual(tipo_de_dia(date(2026, 12, 2))['tipo'], 'hábil')
+        self.assertEqual(tipo_de_dia(date(2026, 12, 5))['codigo'], 'sa')
+        self.assertEqual(tipo_de_dia(date(2026, 12, 6))['codigo'], 'do')
+
+    def test_feriado_usa_horario_de_domingo(self):
+        d = tipo_de_dia(date(2026, 12, 8))          # martes, Inmaculada Concepción
+        self.assertEqual((d['tipo'], d['codigo']), ('feriado', 'do'))
+        self.assertFalse(d['puente'])
+
+    def test_puente_turistico(self):
+        self.assertTrue(tipo_de_dia(date(2026, 12, 7))['puente'])
+
+
+class Temporadas(unittest.TestCase):
+    def test_clases(self):
+        self.assertEqual(temporadas(date(2026, 10, 15)), {'escolar', 'invierno'})
+
+    def test_receso_de_invierno(self):
+        self.assertEqual(temporadas(date(2026, 7, 25)), {'no_escolar', 'invierno'})
+
+    def test_verano(self):
+        self.assertEqual(temporadas(date(2027, 1, 15)), {'no_escolar', 'verano'})
+
+
+class Pasadas(unittest.TestCase):
+    def test_museo_coincide_con_los_30_minutos_de_interislena(self):
+        # Interisleña publica que de Tigre al Museo son unos 30 minutos.
+        r = proximas_lanchas(*MUSEO, momento=datetime(2026, 12, 1, 4, 0), cantidad=200, horizonte_horas=19)
+        idas = [p for p in r['pasadas'] if p['linea'] == 'interislena' and p['sentido'] == 'ida']
+        self.assertGreaterEqual(len(idas), 16)
+        for p in idas:
+            minutos = (p['hora'] - p['hora_terminal']).total_seconds() / 60
+            self.assertLessEqual(abs(minutos - 30), 10)
+
+    def test_ordenadas_y_desde_ahora(self):
+        momento = datetime(2026, 11, 30, 16, 5)
+        r = proximas_lanchas(*MUSEO, momento=momento)
+        horas = [p['hora'] for p in r['pasadas']]
+        self.assertEqual(horas, sorted(horas))
+        for p in r['pasadas']:
+            self.assertGreaterEqual(p['hora'] + timedelta(minutes=p['margen_min']), momento)
+
+    def test_de_noche_muestra_las_de_manana(self):
+        r = proximas_lanchas(*MUSEO, momento=datetime(2026, 12, 1, 23, 30))
+        self.assertTrue(r['pasadas'])
+        self.assertTrue(all(p['hora'].date() == date(2026, 12, 2) for p in r['pasadas']))
+
+    def test_en_la_terminal_son_horas_del_horario(self):
+        r = proximas_lanchas(*MUELLE_ESCOBAR, momento=datetime(2026, 12, 5, 14, 0))
+        self.assertEqual(r['terminal'], 'escobar')
+        propias = [p for p in r['pasadas'] if p['linea'] == 'pfluger']
+        self.assertTrue(propias)
+        self.assertTrue(all(not p['estimada'] for p in propias))
+
+    def test_hora_con_zona_horaria(self):
+        # 19:05 UTC son las 16:05 en Argentina.
+        r = proximas_lanchas(*MUSEO, momento=datetime(2026, 11, 30, 19, 5, tzinfo=timezone.utc))
+        self.assertEqual(r['momento'], datetime(2026, 11, 30, 16, 5))
+
+    def test_lejos_del_delta(self):
+        r = proximas_lanchas(*OBELISCO, momento=datetime(2026, 12, 1, 10, 0))
+        self.assertIsNone(r['rio'])
+        self.assertEqual(r['pasadas'], [])
+        self.assertIn('No encontré', texto_proximas_lanchas(*OBELISCO, momento=datetime(2026, 12, 1, 10, 0)))
+
+    def test_radio_mas_grande_encuentra_lanchas_mas_lejos(self):
+        # En tierra firme del lado de Nordelta: el Río Luján queda a unos 1,8 km.
+        momento = datetime(2026, 12, 2, 9, 0)
+        self.assertIsNone(proximas_lanchas(-34.40, -58.64, momento=momento, radio_m=600)['rio'])
+        r = proximas_lanchas(-34.40, -58.64, momento=momento, radio_m=2000)
+        self.assertEqual(r['radio_m'], 2000)
+        self.assertTrue(r['pasadas'])
+        self.assertTrue(all(600 < p['distancia_m'] <= 2000 for p in r['pasadas']))
+        self.assertIn('pasa a 1,8 km', texto_proximas_lanchas(-34.40, -58.64, momento=momento, radio_m=2000))
+
+    def test_distancia_texto(self):
+        self.assertEqual(distancia_texto(850), '850 m')
+        self.assertEqual(distancia_texto(1250), '1,2 km')    # redondeo a par, como en la página
+        self.assertEqual(distancia_texto(1350), '1,4 km')
+        self.assertEqual(distancia_texto(2000), '2,0 km')
+
+    def test_texto_desde_la_estacion(self):
+        texto = texto_proximas_lanchas(*ESTACION_TIGRE, momento=datetime(2026, 12, 1, 8, 0))
+        self.assertIn('Estación Fluvial de Tigre', texto)
+        self.assertIn('08:30', texto)
+
+
+if __name__ == '__main__':
+    unittest.main()

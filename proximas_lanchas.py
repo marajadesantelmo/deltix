@@ -1,0 +1,359 @@
+# -*- coding: utf-8 -*-
+"""
+Próximas lanchas colectivas que pasan cerca de un punto.
+
+Cruza tres cosas:
+  - la ubicación del dispositivo (latitud y longitud),
+  - la fecha y la hora: tipo de día (hábil, sábado, domingo o feriado) y
+    temporada (época escolar para Líneas Delta, invierno o verano para Interisleña),
+  - los horarios de colectivas/horarios_lanchas.json, que dan la hora de salida
+    o de llegada en la terminal (Tigre o Escobar), no la de cada muelle.
+
+La hora de paso por el punto se estima con la distancia por el agua desde la
+terminal (colectivas/red_lanchas.json, armado con OpenStreetMap por
+scripts/construir_red_lanchas.py) y una velocidad calibrada con tiempos que
+publican las empresas (Tigre–Museo Sarmiento en 30 min, Tigre–Paraná y La Serna
+en unos 72, los viajes de la 455 desde Escobar):
+  - los primeros 4,5 km a unos 9 km/h, porque cerca de la terminal las paradas son seguidas,
+  - el resto a unos 24 km/h.
+Es una estimación: la marea, el clima y la cantidad de gente que sube o baja la
+mueven. Por eso cada paso lleva un margen que crece con la distancia.
+
+Uso:
+    from proximas_lanchas import proximas_lanchas, texto_proximas_lanchas
+    texto_proximas_lanchas(-34.3830, -58.5768)          # ahora, en el Museo Sarmiento
+    proximas_lanchas(lat, lon, momento=datetime(...))   # datos para armar otra respuesta
+"""
+
+import json
+import math
+import os
+from datetime import date, datetime, timedelta
+
+from hora_local import ARGENTINA, ahora
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+ARCHIVO_HORARIOS = os.path.join(BASE, 'colectivas', 'horarios_lanchas.json')
+ARCHIVO_RED = os.path.join(BASE, 'colectivas', 'red_lanchas.json')
+ARCHIVO_CALENDARIO = os.path.join(BASE, 'colectivas', 'calendario_lanchas.json')
+
+# Modelo de velocidad (ver docstring del módulo).
+TRAMO_LENTO_KM = 4.5
+VELOCIDAD_LENTA_KMH = 9.0
+VELOCIDAD_KMH = 24.0
+
+RADIO_M = 600              # distancia máxima entre el usuario y el recorrido (se puede cambiar por consulta)
+RADIO_TERMINAL_M = 400     # a esta distancia de la terminal se muestran las salidas
+DISTANCIA_A_MOSTRAR_M = 300  # si la lancha pasa más lejos que esto, la respuesta dice a cuánto
+TOLERANCIA_DURACION = 1.15  # un punto más lejos que la duración del viaje no está en el recorrido
+
+DIAS = ['lu', 'ma', 'mi', 'ju', 'vi', 'sa', 'do']
+NOMBRE_DIA = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
+ATAJOS_DIAS = {'lv': DIAS[:5], 'sd': ['sa', 'do'], 'sa': ['sa'], 'do': ['do'], 'todos': DIAS}
+
+_datos = None
+
+
+def _cargar():
+    """Lee los tres archivos una sola vez y arma índices para buscar rápido."""
+    global _datos
+    if _datos is None:
+        with open(ARCHIVO_HORARIOS, encoding='utf-8') as f:
+            horarios = json.load(f)
+        with open(ARCHIVO_RED, encoding='utf-8') as f:
+            red = json.load(f)
+        with open(ARCHIVO_CALENDARIO, encoding='utf-8') as f:
+            calendario = json.load(f)
+        recorridos = {}
+        for clave, r in red['recorridos'].items():
+            puntos = r['puntos']
+            recorridos[clave] = {
+                'puntos': puntos,
+                # recuadro del recorrido, para descartarlo sin mirar punto por punto
+                'caja': (min(p[0] for p in puntos), max(p[0] for p in puntos),
+                         min(p[1] for p in puntos), max(p[1] for p in puntos)),
+            }
+        feriados = {}
+        for lista in calendario.get('feriados', {}).values():
+            for f in lista:
+                feriados[f['fecha']] = f
+        _datos = {'horarios': horarios, 'rios': red['rios'], 'recorridos': recorridos,
+                  'feriados': feriados, 'escolar': calendario.get('calendario_escolar', {})}
+    return _datos
+
+
+# ── Calendario ──────────────────────────────────────────────────────────────
+
+def tipo_de_dia(fecha):
+    """Qué horarios rigen en una fecha.
+
+    Devuelve {'codigo': 'lu'…'do', 'tipo': 'hábil'|'sábado'|'domingo'|'feriado',
+    'feriado': nombre o None, 'puente': bool}. Los feriados y los días no
+    laborables con fines turísticos (puentes) usan los horarios de domingo.
+    """
+    feriado = _cargar()['feriados'].get(fecha.isoformat())
+    if feriado:
+        return {'codigo': 'do', 'tipo': 'feriado', 'feriado': feriado['nombre'],
+                'puente': feriado.get('tipo') == 'puente'}
+    codigo = DIAS[fecha.weekday()]
+    tipo = 'sábado' if codigo == 'sa' else 'domingo' if codigo == 'do' else 'hábil'
+    return {'codigo': codigo, 'tipo': tipo, 'feriado': None, 'puente': False}
+
+
+def _ciclo_lectivo(anio):
+    """Inicio, fin y receso de invierno de las clases en la Provincia.
+
+    Si el año no está cargado en calendario_lanchas.json se aproxima: primer día
+    hábil de marzo, 20 de diciembre y las dos semanas desde el tercer lunes de julio.
+    """
+    c = _cargar()['escolar'].get(str(anio))
+    if c:
+        receso = c.get('receso_invierno') or [None, None]
+        return (date.fromisoformat(c['inicio']), date.fromisoformat(c['fin']),
+                date.fromisoformat(receso[0]) if receso[0] else None,
+                date.fromisoformat(receso[1]) if receso[1] else None)
+    inicio = date(anio, 3, 1)
+    while inicio.weekday() >= 5:
+        inicio += timedelta(days=1)
+    julio = date(anio, 7, 1)
+    tercer_lunes = julio + timedelta(days=(7 - julio.weekday()) % 7 + 14)
+    return inicio, date(anio, 12, 20), tercer_lunes, tercer_lunes + timedelta(days=11)
+
+
+def temporadas(fecha):
+    """Temporadas que rigen en la fecha: {'escolar' o 'no_escolar', 'invierno' o 'verano'}."""
+    inicio, fin, receso_desde, receso_hasta = _ciclo_lectivo(fecha.year)
+    verano = fecha < inicio or fecha > fin
+    receso = receso_desde is not None and receso_desde <= fecha <= receso_hasta
+    return {'no_escolar' if verano or receso else 'escolar', 'verano' if verano else 'invierno'}
+
+
+def _corre(servicio, codigo_dia, temporadas_del_dia):
+    dias = servicio['dias']
+    dias = ATAJOS_DIAS[dias] if isinstance(dias, str) else dias
+    if codigo_dia not in dias:
+        return False
+    temporada = servicio.get('temporada')
+    return temporada is None or temporada in temporadas_del_dia
+
+
+# ── Geometría ───────────────────────────────────────────────────────────────
+
+def _metros(lat1, lon1, lat2, lon2):
+    x = math.radians(lon2 - lon1) * math.cos(math.radians((lat1 + lat2) / 2))
+    y = math.radians(lat2 - lat1)
+    return 6371000.0 * math.hypot(x, y)
+
+
+def minutos_de_viaje(km):
+    """Minutos que tarda una lancha en recorrer km por el agua desde la terminal."""
+    if km <= TRAMO_LENTO_KM:
+        return km / VELOCIDAD_LENTA_KMH * 60
+    return TRAMO_LENTO_KM / VELOCIDAD_LENTA_KMH * 60 + (km - TRAMO_LENTO_KM) / VELOCIDAD_KMH * 60
+
+
+def _recorridos_cercanos(lat, lon, radio_m):
+    """Para cada recorrido que pasa a menos de radio_m: (metros, km desde la terminal, río)."""
+    d = _cargar()
+    margen = radio_m / 111000.0
+    cercanos = {}
+    for clave, r in d['recorridos'].items():
+        sur, norte, oeste, este = r['caja']
+        if not (sur - margen <= lat <= norte + margen and oeste - margen * 1.3 <= lon <= este + margen * 1.3):
+            continue
+        mejor = None
+        for p in r['puntos']:
+            m = _metros(lat, lon, p[0], p[1])
+            if m <= radio_m and (mejor is None or m < mejor[0]):
+                mejor = (m, p[2], d['rios'][p[3]])
+        if mejor:
+            cercanos[clave] = mejor
+    return cercanos
+
+
+def _clave(terminal, servicio):
+    clave = terminal + '|' + '|'.join(servicio['recorrido'])
+    hasta = servicio.get('hasta')
+    return clave + (f'>{hasta[0]},{hasta[1]}' if hasta else '')
+
+
+def _hora(fecha, hhmm):
+    h, m = hhmm.split(':')
+    return datetime(fecha.year, fecha.month, fecha.day) + timedelta(hours=int(h), minutes=int(m))
+
+
+# ── Función principal ──────────────────────────────────────────────────────
+
+def proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M, horizonte_horas=12):
+    """Próximas lanchas que pasan cerca de (lat, lon) a partir de momento.
+
+    momento: datetime; si trae zona horaria se pasa a hora argentina. Por defecto, ahora.
+    radio_m: hasta qué distancia del punto se buscan recorridos. Con radios grandes
+    entran lanchas que pasan por otro río o arroyo; cada pasada dice a cuántos metros.
+    Devuelve un dict con:
+      'momento', 'radio_m', 'dia' (lo que devuelve tipo_de_dia), 'temporadas',
+      'terminal': clave de la terminal si el punto está en una (tigre, escobar) o None,
+      'rio': cauce más cercano por el que pasan lanchas, 'distancia_m' al recorrido,
+      'pasadas': lista ordenada de dicts con
+          hora (datetime), estimada (False si es la hora del horario en la terminal),
+          margen_min, minutos (que faltan), linea, empresa, numero, sentido ('ida' o
+          'vuelta'), hora_terminal (salida o llegada en la terminal), terminal,
+          destinos (lista de textos), distancia_m (del punto al recorrido de esa lancha),
+      'avisos': textos para mostrar junto con los horarios.
+    """
+    d = _cargar()
+    if momento is None:
+        momento = ahora()
+    elif momento.tzinfo is not None:
+        momento = momento.astimezone(ARGENTINA).replace(tzinfo=None)
+
+    terminales = d['horarios']['terminales']
+    en_terminal = next((t for t, v in terminales.items()
+                        if _metros(lat, lon, v['lat'], v['lon']) <= RADIO_TERMINAL_M), None)
+    cercanos = _recorridos_cercanos(lat, lon, radio_m)
+    dia = tipo_de_dia(momento.date())
+    resultado = {'momento': momento, 'radio_m': radio_m, 'dia': dia, 'temporadas': temporadas(momento.date()),
+                 'terminal': en_terminal, 'rio': None, 'distancia_m': None, 'pasadas': [], 'avisos': []}
+    if not cercanos:
+        return resultado
+    distancia, _, rio = min(cercanos.values())
+    resultado['rio'], resultado['distancia_m'] = rio, round(distancia)
+
+    pasadas = {}
+    lineas_usadas = set()
+    for dias_despues in (0, 1):            # hoy y, si hace falta, mañana temprano
+        fecha = momento.date() + timedelta(days=dias_despues)
+        codigo = tipo_de_dia(fecha)['codigo']
+        temps = temporadas(fecha)
+        for s in d['horarios']['servicios']:
+            if not _corre(s, codigo, temps):
+                continue
+            linea = d['horarios']['lineas'][s['linea']]
+            cerca = cercanos.get(_clave(linea['terminal'], s))
+            if not cerca:
+                continue
+            km = 0.0 if en_terminal == linea['terminal'] else cerca[1]
+            viaje = minutos_de_viaje(km)
+            llegadas = s.get('horas') or [None] * len(s['salidas'])
+            salidas = s.get('salidas') or [None] * len(llegadas)
+            for hhmm, sale in zip(llegadas, salidas):
+                if s['sentido'] == 'ida':
+                    duracion = s['duracion']
+                    hora_terminal = _hora(fecha, hhmm)
+                    paso = hora_terminal + timedelta(minutes=viaje)
+                else:
+                    salida = _hora(fecha, sale) if sale else None
+                    hora_terminal = _hora(fecha, hhmm) if hhmm else salida + timedelta(minutes=s['duracion'])
+                    duracion = (hora_terminal - salida).total_seconds() / 60 if salida else s['duracion']
+                    paso = hora_terminal - timedelta(minutes=viaje)
+                if viaje > duracion * TOLERANCIA_DURACION + 5:
+                    continue        # el punto queda más allá de donde llega esta lancha
+                margen = 5 * round((5 + 0.15 * viaje) / 5)
+                if paso + timedelta(minutes=margen) < momento or paso > momento + timedelta(hours=horizonte_horas):
+                    continue
+                clave = (s['linea'], s['sentido'], paso.replace(second=0, microsecond=0))
+                p = pasadas.setdefault(clave, {
+                    'hora': paso, 'margen_min': margen, 'estimada': viaje > 0,
+                    'minutos': max(0, round((paso - momento).total_seconds() / 60)),
+                    'linea': s['linea'], 'empresa': linea['nombre'], 'numero': linea['numero'],
+                    'sentido': s['sentido'], 'hora_terminal': hora_terminal,
+                    'terminal': terminales[linea['terminal']]['nombre'], 'destinos': [],
+                    'distancia_m': round(cerca[0])})
+                if s['destino'] not in p['destinos']:
+                    p['destinos'].append(s['destino'])
+                p['distancia_m'] = min(p['distancia_m'], round(cerca[0]))
+                lineas_usadas.add(s['linea'])
+
+    resultado['pasadas'] = sorted(pasadas.values(), key=lambda p: p['hora'])[:cantidad]
+    resultado['avisos'] = _avisos(dia, resultado['temporadas'], {p['linea'] for p in resultado['pasadas']})
+    return resultado
+
+
+def _avisos(dia, temps, lineas):
+    avisos = []
+    if dia['puente']:
+        avisos.append('Hoy es día no laborable: se toman los horarios de domingo y feriados, y pueden cambiar.')
+    if 'verano' in temps and 'interislena' in lineas:
+        avisos.append('En verano Interisleña puede tener otros horarios: de varios recorridos solo están los de invierno.')
+    if 'pfluger' in lineas:
+        avisos.append('Los horarios de la 455 (Pfluger, desde Escobar) son de 2024.')
+    return avisos
+
+
+# ── Texto para el bot ──────────────────────────────────────────────────────
+
+def _sentido(p):
+    if p['sentido'] == 'ida':
+        return f"hacia las islas (sale de {_corto(p['terminal'])} {p['hora_terminal']:%H:%M})"
+    return f"hacia {_corto(p['terminal'])} (llega {p['hora_terminal']:%H:%M})"
+
+
+def _corto(nombre_terminal):
+    return 'Escobar' if 'Escobar' in nombre_terminal else 'Tigre'
+
+
+def distancia_texto(metros):
+    """850 → '850 m'; 1250 → '1,2 km' (redondeo a par, igual que en la página de prueba)."""
+    if metros < 1000:
+        return f"{metros} m"
+    decimas = round(metros / 100)
+    return f"{decimas // 10},{decimas % 10} km"
+
+
+def texto_proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M):
+    """Respuesta lista para mandar: próximas lanchas cerca del punto, con avisos."""
+    return texto_de_resultado(proximas_lanchas(lat, lon, momento=momento, cantidad=cantidad, radio_m=radio_m))
+
+
+def texto_de_resultado(r):
+    """Arma la respuesta a partir de lo que devolvió proximas_lanchas()."""
+    dia = r['dia']
+    cuando = f"{NOMBRE_DIA[r['momento'].weekday()]} {r['momento']:%d/%m %H:%M}"
+    if dia['feriado']:
+        cuando += f" · feriado ({dia['feriado']}): horarios de domingo"
+
+    if r['rio'] is None:
+        return ("🛥️ No encontré recorridos de lanchas colectivas a menos de "
+                f"{distancia_texto(r['radio_m'])} de tu ubicación.\n"
+                "Si estás en una isla, probá desde el muelle o mirá los horarios completos de cada línea.")
+
+    if r['terminal']:
+        nombre = _cargar()['horarios']['terminales'][r['terminal']]['nombre']
+        encabezado = f"🛥️ Próximas lanchas en {nombre}"
+    else:
+        encabezado = f"🛥️ Próximas lanchas cerca tuyo · {r['rio']} (a {distancia_texto(r['distancia_m'])})"
+    lineas = [encabezado, f"📅 {cuando}", ""]
+
+    if not r['pasadas']:
+        lineas.append("No hay lanchas en las próximas horas según los horarios cargados.")
+    for p in r['pasadas']:
+        if p['minutos'] == 0:
+            falta = 'ahora' if not p['estimada'] else 'pasando ahora'
+        else:
+            falta = f"en {p['minutos']} min" if p['minutos'] < 60 else None
+        hora = f"~{p['hora']:%H:%M} (±{p['margen_min']} min)" if p['estimada'] else f"{p['hora']:%H:%M}"
+        detalle = f" — {falta}" if falta else ""
+        lineas.append(f"• {hora}{detalle}: {p['empresa']} ({p['numero']}) {_sentido(p)}")
+        lejos = (f" · pasa a {distancia_texto(p['distancia_m'])}"
+                 if not r['terminal'] and p['distancia_m'] > DISTANCIA_A_MOSTRAR_M else "")
+        lineas.append(f"   {' / '.join(p['destinos'])}{lejos}")
+
+    lineas.append("")
+    if any(p['estimada'] for p in r['pasadas']):
+        lineas.append("Las horas con ~ son estimadas a partir de la salida o llegada en la terminal; "
+                      "la lancha puede adelantarse o atrasarse.")
+    lineas.extend(r['avisos'])
+    telefonos = {f"{l['nombre']}: {l['telefono']}" for p in r['pasadas']
+                 for k, l in _cargar()['horarios']['lineas'].items() if k == p['linea'] and l.get('telefono')}
+    lineas.append("Confirmá con la empresa." + (f" {', '.join(sorted(telefonos))}." if telefonos else ""))
+    return "\n".join(lineas)
+
+
+if __name__ == '__main__':
+    import sys
+    if len(sys.argv) >= 3:
+        lat, lon = float(sys.argv[1]), float(sys.argv[2])
+        momento = datetime.fromisoformat(sys.argv[3]) if len(sys.argv) > 3 else None
+    else:
+        lat, lon, momento = -34.3830, -58.5768, None      # Museo Sarmiento
+    print(texto_proximas_lanchas(lat, lon, momento))

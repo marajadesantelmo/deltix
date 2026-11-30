@@ -1,6 +1,7 @@
 import os
 import re
 import csv
+import math
 import unicodedata
 import json
 import uuid
@@ -19,6 +20,8 @@ from openai import OpenAI
 
 from interislena_museo import texto_museo
 from tarifas_colectivas import texto_tarifas
+from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, distancia_texto,
+                              proximas_lanchas, texto_de_resultado)
 from niveles_agua import ESCALA_PARA_LLM, frase
 from mareas_frescura import (aviso_tabla_vieja, aviso_png_viejo,
                              instruccion_para_llm)
@@ -1063,7 +1066,7 @@ def handle_colectivas_flow(user_input):
     if any(k in text for k in KEYWORDS_NORM["colectivas"]) and not _is_taxiflete(text):
         session['col'] = {'step': 'linea'}
         session.modified = True
-        _chips = ["Jilguero", "Interisleña", "Líneas Delta", "💲 Tarifas"]
+        _chips = [CHIP_LANCHAS_CERCA, "Jilguero", "Interisleña", "Líneas Delta", "💲 Tarifas"]
         # El atajo a la última consulta va primero: para el que viaja siempre por el
         # mismo lado, es la respuesta en un tap en vez de tres.
         _atajo = _chip_ultima_consulta()
@@ -1090,6 +1093,119 @@ def handle_colectivas_flow(user_input):
                 "quick_replies": ["Escolar", "No escolar"]}
 
     return None
+
+
+# ── Lanchas cerca: próximas colectivas según dónde está la persona ────────────
+# El botón "📍 Lanchas cerca mío" le pide la ubicación al navegador (solo si la
+# persona da permiso) y la manda con el mensaje, junto con el radio de búsqueda.
+# Los botones "📏 Ampliar a 1 km" vuelven a consultar con un radio más grande.
+# La ubicación se usa para esta respuesta y no se guarda: el log registra que
+# hubo una consulta y con qué radio, no dónde estaba la persona.
+CHIP_LANCHAS_CERCA = "📍 Lanchas cerca mío"
+CHIP_LANCHAS_ACTUALIZAR = "📍 Actualizar"
+RADIOS_LANCHAS = [600, 1000, 2000, 3000]
+_LANCHAS_CERCA_RE = re.compile(
+    r'\b(lanchas?|colectivas?)\b.*\b(cerca (mio|mia|de mi|de aca|de donde estoy)|donde estoy|mi ubicacion)\b')
+_RADIO_EN_TEXTO_RE = re.compile(r'(\d+(?:[.,]\d+)?)\s*(km|m)\b')
+_LANCHAS_SIN_UBICACION = {
+    'denegada': ("No tengo permiso para ver tu ubicación 📍\n"
+                 "Para darlo, tocá el candado (o los ajustes del sitio) al lado de la dirección, "
+                 "permití «Ubicación» y volvé a tocar el botón. Mientras, podés ver los horarios por línea."),
+    'no_soportada': "Este navegador no me deja ver la ubicación. Podés ver los horarios por línea.",
+    'tiempo': ("No pude obtener tu ubicación: el GPS tardó demasiado. "
+               "Probá de nuevo en un rato, mejor al aire libre."),
+    'no_disponible': ("No pude obtener tu ubicación: el GPS no respondió. "
+                      "Probá de nuevo en un rato, mejor al aire libre."),
+}
+
+
+def _radio_texto(metros):
+    """600 → '600 m', 1000 → '1 km', 1500 → '1,5 km' (para los botones)."""
+    if metros < 1000:
+        return f"{metros} m"
+    return f"{metros // 1000} km" if metros % 1000 == 0 else distancia_texto(metros)
+
+
+def _pide_lanchas_cerca(texto):
+    t = texto.strip()
+    return t.startswith(('📍', '📏')) or bool(_LANCHAS_CERCA_RE.search(_norm(t)))
+
+
+def _es_numero(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def _ubicacion_del_dispositivo(dispositivo):
+    """(lat, lon, precisión en metros o None) si la web mandó una ubicación válida."""
+    u = dispositivo.get('ubicacion')
+    if not isinstance(u, dict):
+        return None
+    lat, lon, precision = u.get('lat'), u.get('lon'), u.get('precision_m')
+    if not (_es_numero(lat) and _es_numero(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
+        return None
+    return lat, lon, round(precision) if _es_numero(precision) and precision >= 0 else None
+
+
+def _radio_pedido(dispositivo, texto):
+    """Radio de búsqueda: el que manda la web, el del botón tocado o el de siempre."""
+    radio = dispositivo.get('radio_m')
+    if _es_numero(radio) and 100 <= radio <= 5000:
+        return int(radio)
+    m = _RADIO_EN_TEXTO_RE.search(texto)
+    if m:
+        valor = float(m.group(1).replace(',', '.')) * (1000 if m.group(2) == 'km' else 1)
+        if 100 <= valor <= 5000:
+            return int(valor)
+    return RADIO_LANCHAS
+
+
+def _momento_del_dispositivo(dispositivo):
+    """Fecha y hora del dispositivo, con su zona horaria, o None para usar la del servidor."""
+    texto = dispositivo.get('fecha_hora')
+    if not isinstance(texto, str) or len(texto) > 40:
+        return None
+    try:
+        fecha = datetime.fromisoformat(texto)
+    except ValueError:
+        return None
+    return fecha if fecha.utcoffset() is not None else None
+
+
+def handle_lanchas_cerca(user_input, dispositivo):
+    """Próximas lanchas que pasan cerca de la ubicación del dispositivo. Retorna dict o None."""
+    if not _pide_lanchas_cerca(user_input):
+        return None
+    session.pop('col', None)          # sale del flujo guiado de colectivas, si estaba en uno
+    session.modified = True
+    dispositivo = dispositivo if isinstance(dispositivo, dict) else {}
+    ubicacion = _ubicacion_del_dispositivo(dispositivo)
+    if ubicacion is None:
+        error = dispositivo.get('ubicacion_error')
+        reply = _LANCHAS_SIN_UBICACION.get(error) or (
+            "Para buscar las lanchas que pasan cerca tuyo necesito tu ubicación: tocá "
+            f"«{CHIP_LANCHAS_CERCA}» y permití el acceso cuando el navegador lo pida. "
+            "La uso solo para esta respuesta y no la guardo.")
+        return {"reply": reply, "images": [], "quick_replies": [CHIP_LANCHAS_CERCA, "Horarios de colectivas"],
+                "registro": f"[lanchas cerca · sin ubicación: {error or 'no la mandó'}]"}
+
+    lat, lon, precision = ubicacion
+    radio = _radio_pedido(dispositivo, user_input)
+    r = proximas_lanchas(lat, lon, momento=_momento_del_dispositivo(dispositivo), radio_m=radio)
+    reply = texto_de_resultado(r)
+    if precision and precision > 300:
+        reply += (f"\n📡 Tu ubicación es aproximada (±{distancia_texto(precision)}): "
+                  "alguna de estas lanchas puede quedarte más lejos.")
+
+    siguiente = next((x for x in RADIOS_LANCHAS if x > radio), None)
+    chips = [f"📏 Ampliar a {_radio_texto(siguiente)}"] if siguiente else []
+    if r['rio'] is None:
+        chips.append("Horarios de colectivas")
+    else:
+        if radio > RADIO_LANCHAS:
+            chips.append(f"📏 Volver a {_radio_texto(RADIO_LANCHAS)}")
+        chips += [CHIP_LANCHAS_ACTUALIZAR, "Horarios de colectivas"]
+    return {"reply": reply, "images": [], "quick_replies": chips,
+            "registro": f"[lanchas cerca · radio {radio} m · {len(r['pasadas'])} lanchas]"}
 
 
 _JAILBREAK_PATTERNS = [
@@ -1517,6 +1633,16 @@ def chat():
     if _is_jailbreak(user_message):
         log_interaction(user_message, _JAILBREAK_REPLY, "social")
         return jsonify({'reply': _JAILBREAK_REPLY, 'images': [], 'quick_replies': []})
+
+    # Lanchas cerca: va antes de los flujos porque necesita la ubicación que manda
+    # la web. Al log va un resumen sin la ubicación (la respuesta dice el río y a
+    # cuántos metros está la persona).
+    resp = handle_lanchas_cerca(user_message, data.get('dispositivo'))
+    if resp:
+        registro = resp.pop("registro")
+        _history_add(user_message, resp["reply"])
+        log_interaction(user_message, registro, "colectivas", None, resp.get("quick_replies"))
+        return jsonify(resp)
 
     # Multi-step flows (order matters)
     for flow_fn, flow_type in [

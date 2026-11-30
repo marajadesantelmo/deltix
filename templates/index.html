@@ -668,7 +668,9 @@
     }
     function removeTyping() { document.getElementById('typing-row')?.remove(); }
 
-    async function submit() {
+    // extraPromesa: datos que tardan en llegar y viajan con el mensaje (la ubicación
+    // de "Lanchas cerca"). Se esperan con el mensaje ya en pantalla y el "escribiendo...".
+    async function submit(extraPromesa) {
       const text = input.value.trim();
       if (!text) return;
       transitionToChat();
@@ -678,10 +680,11 @@
       addTyping();
 
       try {
+        const extra = extraPromesa ? await extraPromesa : {};
         const res = await fetch('/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: text, dispositivo: datosDelDispositivo() })
+          body: JSON.stringify({ message: text, dispositivo: Object.assign(datosDelDispositivo(), extra) })
         });
         const data = await res.json();
         removeTyping();
@@ -696,7 +699,55 @@
       }
     }
 
+    // ── Lanchas cerca: ubicación del dispositivo ───────────────────────────────
+    // "📍 Lanchas cerca mío" y "📍 Actualizar" le piden la ubicación al navegador;
+    // "📏 Ampliar a 1 km" reusa la última si tiene menos de 10 minutos, con otro radio.
+    // La ubicación viaja solo con estos mensajes y no se guarda en el teléfono; el
+    // radio elegido sí, para la próxima consulta.
+    const CLAVE_RADIO_LANCHAS = 'deltix_radio_lanchas';
+    let ultimaUbicacion = null;
+    const esBotonLanchasCerca = t => t.startsWith('📍') || t.startsWith('📏');
+
+    function radioDelBoton(texto) {
+      const m = texto.match(/(\d+(?:[.,]\d+)?)\s*(km|m)\b/i);
+      if (!m) return null;
+      const n = parseFloat(m[1].replace(',', '.'));
+      return Math.round(m[2].toLowerCase() === 'km' ? n * 1000 : n);
+    }
+    function datosDeUbicacion(u) {
+      return { ubicacion: { lat: u.lat, lon: u.lon, precision_m: u.precision_m } };
+    }
+    function pedirUbicacion() {
+      return new Promise(resolve => {
+        if (!navigator.geolocation) { resolve({ ubicacion_error: 'no_soportada' }); return; }
+        navigator.geolocation.getCurrentPosition(
+          p => {
+            ultimaUbicacion = { lat: p.coords.latitude, lon: p.coords.longitude,
+                                precision_m: Math.round(p.coords.accuracy), cuando: Date.now() };
+            resolve(datosDeUbicacion(ultimaUbicacion));
+          },
+          e => resolve({ ubicacion_error: e.code === 1 ? 'denegada' : e.code === 3 ? 'tiempo' : 'no_disponible' }),
+          { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+      });
+    }
+    function datosLanchasCerca(texto) {
+      let radio = radioDelBoton(texto);
+      if (radio) guardarPreferencia(CLAVE_RADIO_LANCHAS, String(radio));
+      else radio = parseInt(leerPreferencia(CLAVE_RADIO_LANCHAS), 10) || null;
+      const reciente = ultimaUbicacion && Date.now() - ultimaUbicacion.cuando < 10 * 60000;
+      const ubicacion = texto.startsWith('📏') && reciente
+        ? Promise.resolve(datosDeUbicacion(ultimaUbicacion))
+        : pedirUbicacion();
+      return ubicacion.then(datos => radio ? Object.assign(datos, { radio_m: radio }) : datos);
+    }
+
     function sendQuick(text) {
+      if (esBotonLanchasCerca(text)) {
+        input.value = text;
+        if (isTouchDevice()) input.blur();
+        submit(datosLanchasCerca(text));   // la ubicación se pide ya, dentro del toque
+        return;
+      }
       if (text.includes('Sumá tu emprendimiento')) {
         clearQuickReplies();
         abrirModal('join');
