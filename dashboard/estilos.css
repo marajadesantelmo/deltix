@@ -1,0 +1,75 @@
+/* Estilos del dashboard de métricas. Los carga app.py al iniciar. */
+
+/* ── KPI cards ──────────────────────────────────────────────────────────── */
+.kpi-card {
+    background: linear-gradient(160deg, #1b381b 0%, #224022 100%);
+    border: 1px solid rgba(90,158,71,0.2);
+    border-top: 3px solid var(--kpi-accent, #5a9e47);
+    border-radius: 12px;
+    padding: 0.85rem 0.75rem 0.8rem;
+    text-align: center;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.35);
+}
+.kpi-icon  { font-size: 1.25rem; line-height: 1.4; }
+.kpi-label { font-size: 0.6rem; color: #7ab87a; font-weight: 700;
+             text-transform: uppercase; letter-spacing: .11em; margin-top: 1px; }
+.kpi-value { font-size: 1.95rem; font-weight: 800; color: #f0f8ed;
+             line-height: 1.1; margin: 4px 0 2px; }
+.kpi-sub   { font-size: 0.67rem; color: #5f9a5f; min-height: 1em; }
+.kpi-sep   { height: 1px; background: rgba(90,158,71,0.15); margin: 6px 0 5px; }
+.kpi-trend-up   { color: #5cc75c; font-size: 0.68rem; font-weight: 600; }
+.kpi-trend-down { color: #c75c5c; font-size: 0.68rem; font-weight: 600; }
+.kpi-trend-neu  { color: #777;    font-size: 0.68rem; }
+
+/* ── Brand header ────────────────────────────────────────────────────────── */
+.brand-title    { font-size: 1.2rem; font-weight: 800; color: #e8f5e2; line-height: 1.1; }
+.brand-subtitle { font-size: 0.7rem; color: #7ab87a; font-weight: 500; letter-spacing: .05em; }
+
+/* ── Section headers ─────────────────────────────────────────────────────── */
+h2 { border-bottom: 2px solid #2e4e2e; padding-bottom: .3rem; }
+
+/* Ocultar botón de colapso del sidebar */
+button[kind="header"] { display: none; }
+
+/* Expander */
+details summary { font-weight: 600; }
+
+footer { visibility: hidden; }
+
+/* ── Clases que reemplazan los estilos que estaban escritos en cada elemento ──
+   Streamlit aplica sus propios estilos a p y hr con selectores más específicos que
+   una clase sola. Antes ganaban los estilos en línea; para que se vea igual, estas
+   reglas llevan !important. */
+
+/* Encabezado */
+.marca-bloque     { padding-top: 10px; }
+.margen-superior  { margin-top: 4px; }
+hr.separador {
+    border: none !important;
+    border-top: 1px solid #2e5030 !important;
+    margin: 0.4rem 0 0.5rem !important;
+}
+
+/* Monitor de actualización */
+p.monitor-titulo           { font-size: 0.75rem !important; font-weight: 700 !important; margin-bottom: 4px !important; }
+p.monitor-titulo--proximos { margin: 10px 0 2px !important; }
+p.monitor-titulo--seccion  { margin: 10px 0 4px !important; }
+p.clima-hora     { font-size: 0.85rem !important; color: #7ab87a !important; margin: 0 !important; }
+p.clima-actual   { font-size: 1.15rem !important; margin: 4px 0 !important; }
+p.clima-humedad  { font-size: 1rem !important; margin: 4px 0 !important; }
+p.clima-dia      { font-size: 0.85rem !important; margin: 1px 0 !important; }
+
+/* KPIs */
+.kpi-tendencia { min-height: 1rem; }
+p.periodo-etiqueta {
+    font-size: 0.72rem !important;
+    color: #5f9a5f !important;
+    margin: -2px 0 4px !important;
+}
+p.periodo-etiqueta--fijos { color: #7a9e9f !important; }
+.kpi-separador-vertical {
+    border-left: 1px solid rgba(90,158,71,0.25);
+    height: 100%;
+    margin: 0 auto;
+    width: 1px;
+}

@@ -1394,15 +1394,25 @@ def _history_add(user_msg, bot_reply):
 
 @app.route('/')
 def index():
-    resp = make_response(render_template('index.html'))
+    # La fecha de modificación del CSS va en su URL (?v=...): el service worker lo guarda
+    # en caché, y así cada cambio del archivo se descarga de nuevo en vez de usar la copia vieja.
+    css_v = int(os.path.getmtime(os.path.join(BASE_DIR, 'static', 'deltix.css')))
+    resp = make_response(render_template('index.html', css_v=css_v))
     resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
     resp.headers['Pragma'] = 'no-cache'
     resp.headers['Expires'] = '0'
     return resp
 
 
+_EXTENSIONES_IMAGEN = ('.png', '.jpg', '.jpeg', '.gif', '.webp')
+
+
 @app.route('/img/<path:filename>')
 def serve_image(filename):
+    # Solo imágenes. Antes servía cualquier archivo de la carpeta del proyecto,
+    # incluidos tokens.py (claves) y los CSV con consultas y datos de contacto.
+    if not filename.lower().endswith(_EXTENSIONES_IMAGEN):
+        return "No encontrado", 404
     return send_from_directory(BASE_DIR, filename)
 
 
@@ -1419,6 +1429,42 @@ def service_worker():
     # byte-a-byte si cambió para detectar actualizaciones
     resp.headers['Cache-Control'] = 'no-store, max-age=0'
     return resp
+
+
+_DIAS_SEMANA = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+_ZONA_HORARIA_RE = re.compile(r'^[A-Za-z0-9_+\-/]{1,64}$')
+
+
+def contexto_del_dispositivo(dispositivo):
+    """Arma el texto de contexto con la fecha y hora local que manda la web.
+
+    Llega del navegador, así que se valida antes de ponerlo en el prompt: la fecha
+    tiene que ser ISO con desfase horario y la zona solo letras y barras. Lo que no
+    cumple se descarta en silencio.
+    """
+    if not isinstance(dispositivo, dict):
+        return ""
+    lineas = []
+
+    fecha_txt = dispositivo.get('fecha_hora')
+    if isinstance(fecha_txt, str) and len(fecha_txt) <= 40:
+        try:
+            fecha = datetime.fromisoformat(fecha_txt)
+        except ValueError:
+            fecha = None
+        if fecha is not None and fecha.utcoffset() is not None:
+            zona = dispositivo.get('zona_horaria')
+            zona = zona if isinstance(zona, str) and _ZONA_HORARIA_RE.match(zona) else ""
+            desfase = fecha.strftime('%z')            # -0300
+            desfase = f"UTC{desfase[:3]}:{desfase[3:]}"
+            detalle = f"{zona}, {desfase}" if zona else desfase
+            lineas.append(
+                f"Fecha y hora local del usuario: {_DIAS_SEMANA[fecha.weekday()]} "
+                f"{fecha.strftime('%d/%m/%Y %H:%M')} hs ({detalle}). "
+                "Usala para 'hoy', 'mañana', 'ahora' y para elegir el próximo horario."
+            )
+
+    return "\n".join(lineas)
 
 
 @app.route('/chat', methods=['POST'])
@@ -1466,6 +1512,11 @@ def chat():
         return jsonify({'reply': 'Enviaste demasiadas consultas seguidas. Esperá un momento y volvé a intentar 🌿', 'images': [], 'quick_replies': []})
 
     context = build_llm_context(user_message)
+    # Fecha y hora local del dispositivo: van en todas las consultas al LLM.
+    # No se guardan en el historial ni en el log.
+    _ctx_dispositivo = contexto_del_dispositivo(data.get('dispositivo'))
+    if _ctx_dispositivo:
+        context = f"{context}\n\n{_ctx_dispositivo}" if context else _ctx_dispositivo
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     for msg in session.get('history', []):
         messages.append(msg)

@@ -4,8 +4,8 @@
   "description": "El bot del humedal del Delta del Paraná, Tigre, Argentina",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#020b02",
-  "theme_color": "#00ff41",
+  "background_color": "#F6F2EA",
+  "theme_color": "#2F6B4F",
   "orientation": "portrait-primary",
   "icons": [
     {

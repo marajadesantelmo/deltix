@@ -68,45 +68,11 @@ TRANSP = "rgba(0,0,0,0)"
 GRID   = "rgba(255,255,255,0.07)"
 TEXT   = "#c8e6c0"
 
-st.markdown("""
-<style>
-/* ── KPI cards ──────────────────────────────────────────────────────────── */
-.kpi-card {
-    background: linear-gradient(160deg, #1b381b 0%, #224022 100%);
-    border: 1px solid rgba(90,158,71,0.2);
-    border-top: 3px solid var(--kpi-accent, #5a9e47);
-    border-radius: 12px;
-    padding: 0.85rem 0.75rem 0.8rem;
-    text-align: center;
-    box-shadow: 0 3px 10px rgba(0,0,0,0.35);
-}
-.kpi-icon  { font-size: 1.25rem; line-height: 1.4; }
-.kpi-label { font-size: 0.6rem; color: #7ab87a; font-weight: 700;
-             text-transform: uppercase; letter-spacing: .11em; margin-top: 1px; }
-.kpi-value { font-size: 1.95rem; font-weight: 800; color: #f0f8ed;
-             line-height: 1.1; margin: 4px 0 2px; }
-.kpi-sub   { font-size: 0.67rem; color: #5f9a5f; min-height: 1em; }
-.kpi-sep   { height: 1px; background: rgba(90,158,71,0.15); margin: 6px 0 5px; }
-.kpi-trend-up   { color: #5cc75c; font-size: 0.68rem; font-weight: 600; }
-.kpi-trend-down { color: #c75c5c; font-size: 0.68rem; font-weight: 600; }
-.kpi-trend-neu  { color: #777;    font-size: 0.68rem; }
-
-/* ── Brand header ────────────────────────────────────────────────────────── */
-.brand-title    { font-size: 1.2rem; font-weight: 800; color: #e8f5e2; line-height: 1.1; }
-.brand-subtitle { font-size: 0.7rem; color: #7ab87a; font-weight: 500; letter-spacing: .05em; }
-
-/* ── Section headers ─────────────────────────────────────────────────────── */
-h2 { border-bottom: 2px solid #2e4e2e; padding-bottom: .3rem; }
-
-/* Ocultar botón de colapso del sidebar */
-button[kind="header"] { display: none; }
-
-/* Expander */
-details summary { font-weight: 600; }
-
-footer { visibility: hidden; }
-</style>
-""", unsafe_allow_html=True)
+# Estilos propios: viven en dashboard/estilos.css
+st.markdown(
+    f"<style>{(Path(__file__).parent / 'estilos.css').read_text(encoding='utf-8')}</style>",
+    unsafe_allow_html=True,
+)
 
 # ── Rutas ─────────────────────────────────────────────────────────────────────
 
@@ -297,7 +263,7 @@ with _col_brand:
             st.image(str(ROOT / "bot_icon.png"), width=54)
     with _sub_txt:
         st.markdown("""
-        <div style="padding-top:10px">
+        <div class="marca-bloque">
           <div class="brand-title">Bot Deltix</div>
           <div class="brand-subtitle">Dashboard de Métricas</div>
         </div>""", unsafe_allow_html=True)
@@ -314,7 +280,7 @@ with _col_controls:
             label_visibility="collapsed",
         )
     with _sub_btn:
-        st.markdown("<div style='margin-top:4px'>", unsafe_allow_html=True)
+        st.markdown("<div class='margen-superior'>", unsafe_allow_html=True)
         if IS_CLOUD:
             if st.button("🔄", use_container_width=True, help="Actualizar datos"):
                 st.cache_data.clear()
@@ -332,7 +298,7 @@ with _col_controls:
                     st.code("\n".join(lines[-15:]), language=None)
         st.markdown("</div>", unsafe_allow_html=True)
 
-st.markdown('<hr style="border:none;border-top:1px solid #2e5030;margin:0.4rem 0 0.5rem">', unsafe_allow_html=True)
+st.markdown('<hr class="separador">', unsafe_allow_html=True)
 
 # ── Monitor de actualización ──────────────────────────────────────────────────
 
@@ -358,7 +324,7 @@ with st.expander("🔍 Monitor de actualización", expanded=True):
     _mc1, _mc2, _mc3 = st.columns(3)
 
     with _mc1:
-        st.markdown("<p style='font-size:0.75rem;font-weight:700;margin-bottom:4px'>🌊 Marea INA</p>",
+        st.markdown("<p class='monitor-titulo'>🌊 Marea INA</p>",
                     unsafe_allow_html=True)
         _img = _monitor_fetch("marea.png", binary=True)
         if _img:
@@ -367,7 +333,7 @@ with st.expander("🔍 Monitor de actualización", expanded=True):
             st.warning("No disponible", icon="⚠️")
 
     with _mc2:
-        st.markdown("<p style='font-size:0.75rem;font-weight:700;margin-bottom:4px'>🌬️ WindGurú</p>",
+        st.markdown("<p class='monitor-titulo'>🌬️ WindGurú</p>",
                     unsafe_allow_html=True)
         _wg = _monitor_fetch("windguru.png", binary=True)
         if _wg:
@@ -376,7 +342,7 @@ with st.expander("🔍 Monitor de actualización", expanded=True):
             st.warning("No disponible", icon="⚠️")
 
     with _mc3:
-        st.markdown("<p style='font-size:0.75rem;font-weight:700;margin-bottom:4px'>🌤️ Clima</p>",
+        st.markdown("<p class='monitor-titulo'>🌤️ Clima</p>",
                     unsafe_allow_html=True)
         _wtxt = _monitor_fetch("rag/current_weather.json")
         if _wtxt:
@@ -387,10 +353,10 @@ with st.expander("🔍 Monitor de actualización", expanded=True):
                 _desc = (_wj.get("data", {}).get("weather") or [{}])[0].get("description", "?")
                 _wind = _wj.get("data", {}).get("wind", {}).get("speed", "?")
                 st.markdown(
-                    f"<p style='font-size:0.85rem;color:#7ab87a;margin:0'>🕐 {_ts}</p>"
-                    f"<p style='font-size:1.15rem;margin:4px 0'>🌡 <b>{_main.get('temp','?')}°C</b>"
+                    f"<p class='clima-hora'>🕐 {_ts}</p>"
+                    f"<p class='clima-actual'>🌡 <b>{_main.get('temp','?')}°C</b>"
                     f" · {str(_desc).capitalize()}</p>"
-                    f"<p style='font-size:1rem;margin:4px 0'>💧 {_main.get('humidity','?')}% humedad"
+                    f"<p class='clima-humedad'>💧 {_main.get('humidity','?')}% humedad"
                     f" · 💨 {_wind} m/s</p>",
                     unsafe_allow_html=True,
                 )
@@ -416,17 +382,17 @@ with st.expander("🔍 Monitor de actualización", expanded=True):
                 _dist = abs(_dt.hour - 15)   # ícono ~media tarde
                 if _dist < _e["dist"]:
                     _e["dist"], _e["icon"] = _dist, (_it["weather"][0]["icon"] or "")[:2]
-            _html = ["<p style='font-size:0.75rem;font-weight:700;margin:10px 0 2px'>🔮 Próximos días</p>"]
+            _html = ["<p class='monitor-titulo monitor-titulo--proximos'>🔮 Próximos días</p>"]
             for _d in sorted(_by_day)[:3]:
                 _e = _by_day[_d]
                 _html.append(
-                    f"<p style='font-size:0.85rem;margin:1px 0'>{_ICON_EMOJI.get(_e['icon'], '🌡')} "
+                    f"<p class='clima-dia'>{_ICON_EMOJI.get(_e['icon'], '🌡')} "
                     f"{_DOW_ES[_d.weekday()]} {_d.strftime('%d/%m')} · "
                     f"<b>{round(_e['tmax'])}°</b>/{round(_e['tmin'])}° · 💧{round(_e['pop'])}%</p>"
                 )
             st.markdown("".join(_html), unsafe_allow_html=True)
 
-        st.markdown("<p style='font-size:0.75rem;font-weight:700;margin:10px 0 4px'>🌊 Hidrografía PNA</p>",
+        st.markdown("<p class='monitor-titulo monitor-titulo--seccion'>🌊 Hidrografía PNA</p>",
                     unsafe_allow_html=True)
         _htxt = _monitor_fetch("table_data.txt")
         if _htxt and _htxt.strip():
@@ -485,7 +451,7 @@ def trend_html(current, previous, fmt=".0f", suffix=""):
 
 def kpi(col, label, value_str, sub="", trend_html_str="", icon="", accent="#5a9e47"):
     icon_html  = f'<div class="kpi-icon">{icon}</div>' if icon else ""
-    trend_html = (f'<div class="kpi-sep"></div><div style="min-height:1rem">{trend_html_str}</div>'
+    trend_html = (f'<div class="kpi-sep"></div><div class="kpi-tendencia">{trend_html_str}</div>'
                   if trend_html_str else "")
     col.markdown(f"""
     <div class="kpi-card" style="--kpi-accent:{accent}">
@@ -574,12 +540,12 @@ avg_msgs_monthly = _msgs_monthly.mean() if len(_msgs_monthly) else 0
 _lbl_l, _lbl_r = st.columns([6, 5])
 with _lbl_l:
     st.markdown(
-        f'<p style="font-size:0.72rem;color:#5f9a5f;margin:-2px 0 4px">📅 {period_str}</p>',
+        f'<p class="periodo-etiqueta">📅 {period_str}</p>',
         unsafe_allow_html=True,
     )
 with _lbl_r:
     st.markdown(
-        f'<p style="font-size:0.72rem;color:#7a9e9f;margin:-2px 0 4px">'
+        f'<p class="periodo-etiqueta periodo-etiqueta--fijos">'
         f'📌 Datos fijos — '
         f'Hoy: <b>{_today.strftime("%d/%m/%Y")}</b> · '
         f'Mes: <b>{_today.strftime("%B %Y")}</b></p>',
@@ -593,8 +559,7 @@ c1, c2, c3, c4, c5, c6, c7, _sep, k1, k2, k3, k4 = st.columns(
 )
 # Separador visual
 _sep.markdown(
-    '<div style="border-left:1px solid rgba(90,158,71,0.25);height:100%;'
-    'margin:0 auto;width:1px"></div>',
+    '<div class="kpi-separador-vertical"></div>',
     unsafe_allow_html=True,
 )
 

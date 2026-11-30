@@ -5,945 +5,319 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
   <title>Deltix — Bot del Humedal</title>
   <link rel="manifest" href="/manifest.json">
-  <meta name="theme-color" content="#00ff41">
+  <meta name="theme-color" content="#F6F2EA" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111B16" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Deltix">
   <link rel="apple-touch-icon" href="/img/bot_icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    html { height: 100%; height: 100dvh; }
-    body { font-family: 'Inter', system-ui, sans-serif;
-           height: 100%; height: 100dvh;
-           min-height: -webkit-fill-available; }
-
-    /* ── Base ── */
-    body {
-      background: #020b02;
-      background-image:
-        radial-gradient(ellipse 80% 60% at 50% -10%, rgba(0,200,60,0.12) 0%, transparent 70%),
-        radial-gradient(ellipse 60% 40% at 80% 100%, rgba(0,100,30,0.08) 0%, transparent 60%);
-      color: #d4edda;
-      display: flex;
-      flex-direction: column;
-      height: 100%;
-      overflow: hidden;
-    }
-
-    /* ── Scrollbar ── */
-    ::-webkit-scrollbar { width: 4px; }
-    ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: rgba(0,255,65,0.2); border-radius: 10px; }
-
-    /* ── Header ── */
-    header {
-      background: rgba(5,20,5,0.85);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border-bottom: 1px solid rgba(0,255,65,0.12);
-      padding: 12px 20px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-shrink: 0;
-      box-shadow: 0 1px 40px rgba(0,255,65,0.05);
-      z-index: 10;
-    }
-    .header-avatar {
-      width: 42px; height: 42px;
-      border-radius: 12px;
-      border: 1.5px solid rgba(0,255,65,0.35);
-      box-shadow: 0 0 12px rgba(0,255,65,0.2);
-      object-fit: cover;
-      flex-shrink: 0;
-    }
-    .header-title { font-size: 17px; font-weight: 700; color: #fff; letter-spacing: -0.3px; }
-    .header-sub { font-size: 11px; color: rgba(0,255,65,0.6); font-family: 'JetBrains Mono', monospace; margin-top: 1px; }
-    .status-dot {
-      width: 8px; height: 8px; border-radius: 50%;
-      background: #00ff41;
-      box-shadow: 0 0 8px #00ff41;
-      animation: pulse-dot 2s infinite;
-      margin-left: auto;
-      flex-shrink: 0;
-    }
-    @keyframes pulse-dot {
-      0%,100% { opacity: 1; box-shadow: 0 0 8px #00ff41; }
-      50%      { opacity: 0.5; box-shadow: 0 0 3px #00ff41; }
-    }
-    .status-label { font-size: 11px; color: rgba(0,255,65,0.5); font-family: 'JetBrains Mono', monospace; }
-
-    /* ── Layout ── */
-    .layout { display: flex; flex: 1; overflow: hidden; }
-
-    /* ── Sidebar ── */
-    aside {
-      width: 220px;
-      flex-shrink: 0;
-      background: rgba(3,12,3,0.7);
-      backdrop-filter: blur(16px);
-      border-right: 1px solid rgba(0,255,65,0.08);
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      padding: 14px 10px;
-      overflow-y: auto;
-    }
-    /* ── Sidebar sections ── */
-    .section-label {
-      font-size: 9px;
-      font-weight: 600;
-      letter-spacing: 1.5px;
-      text-transform: uppercase;
-      color: rgba(0,255,65,0.35);
-      font-family: 'JetBrains Mono', monospace;
-      padding: 10px 8px 4px;
-    }
-    /* Collapsible section header */
-    .section-toggle {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 7px 8px 5px;
-      cursor: pointer;
-      border-radius: 8px;
-      transition: background 0.15s;
-      user-select: none;
-      margin-top: 6px;
-    }
-    .section-toggle:hover { background: rgba(0,255,65,0.05); }
-    .section-toggle-label {
-      font-size: 9px;
-      font-weight: 600;
-      letter-spacing: 1.5px;
-      text-transform: uppercase;
-      color: rgba(0,255,65,0.45);
-      font-family: 'JetBrains Mono', monospace;
-    }
-    .section-toggle-label.open { color: rgba(0,255,65,0.7); }
-    .chevron {
-      font-size: 10px;
-      color: rgba(0,255,65,0.3);
-      transition: transform 0.2s;
-      line-height: 1;
-    }
-    .chevron.open { transform: rotate(180deg); color: rgba(0,255,65,0.6); }
-    .section-body {
-      display: none;
-      flex-direction: column;
-      gap: 2px;
-      overflow: hidden;
-    }
-    .section-body.open { display: flex; }
-    .quick-btn {
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      padding: 8px 10px;
-      border-radius: 10px;
-      border: none;
-      background: transparent;
-      color: rgba(212,237,218,0.7);
-      font-size: 13px;
-      cursor: pointer;
-      text-align: left;
-      width: 100%;
-      transition: background 0.15s, color 0.15s;
-    }
-    .quick-btn:hover {
-      background: rgba(0,255,65,0.07);
-      color: #d4edda;
-    }
-    .quick-btn .icon { font-size: 15px; flex-shrink: 0; }
-    .sidebar-footer {
-      margin-top: auto;
-      padding-top: 12px;
-      border-top: 1px solid rgba(0,255,65,0.08);
-      text-align: center;
-    }
-    .sidebar-footer p { font-size: 11px; color: rgba(0,255,65,0.3); line-height: 1.6; }
-    .sidebar-footer span { color: rgba(0,255,65,0.55); font-family: 'JetBrains Mono', monospace; }
-
-    /* ── Chat main ── */
-    main { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
-
-    /* ── Messages ── */
-    #chat-messages {
-      flex: 1;
-      overflow-y: auto;
-      padding: 20px 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    /* ── Bubbles ── */
-    .msg-row {
-      display: flex;
-      align-items: flex-end;
-      gap: 8px;
-      max-width: 720px;
-      animation: msgIn 0.2s ease-out;
-    }
-    @keyframes msgIn { from { opacity:0; transform: translateY(8px); } to { opacity:1; transform:translateY(0); } }
-    .msg-row.user { margin-left: auto; flex-direction: row-reverse; }
-
-    .bot-avatar {
-      width: 32px; height: 32px;
-      border-radius: 9px;
-      border: 1px solid rgba(0,255,65,0.25);
-      box-shadow: 0 0 8px rgba(0,255,65,0.15);
-      object-fit: cover;
-      flex-shrink: 0;
-      margin-bottom: 2px;
-    }
-    .msg-col { display: flex; flex-direction: column; gap: 6px; }
-    .msg-row.user .msg-col { align-items: flex-end; }
-
-    .bubble {
-      padding: 10px 14px;
-      border-radius: 16px;
-      font-size: 13.5px;
-      line-height: 1.6;
-      max-width: 480px;
-      word-break: break-word;
-    }
-    .bubble.bot {
-      background: rgba(10,30,10,0.75);
-      backdrop-filter: blur(12px);
-      border: 1px solid rgba(0,255,65,0.12);
-      color: #d4edda;
-      border-radius: 16px 16px 16px 4px;
-    }
-    .bubble.user {
-      background: linear-gradient(135deg, rgba(0,180,50,0.25), rgba(0,120,30,0.35));
-      border: 1px solid rgba(0,255,65,0.2);
-      color: #e8f5e9;
-      border-radius: 16px 16px 4px 16px;
-    }
-
-    .chat-image {
-      max-width: 320px;
-      width: 100%;
-      border-radius: 12px;
-      border: 1px solid rgba(0,255,65,0.15);
-      box-shadow: 0 4px 20px rgba(0,0,0,0.4);
-      cursor: pointer;
-      transition: transform 0.15s, box-shadow 0.15s;
-    }
-    .chat-image:hover { transform: scale(1.02); box-shadow: 0 6px 30px rgba(0,255,65,0.15); }
-
-    /* ── Quick replies ── */
-    .quick-replies {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 7px;
-      margin-top: 4px;
-    }
-    .qr-btn {
-      padding: 7px 14px;
-      border-radius: 20px;
-      border: 1px solid rgba(0,255,65,0.3);
-      background: rgba(0,255,65,0.07);
-      color: rgba(212,237,218,0.85);
-      font-size: 13px;
-      font-family: inherit;
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s, color 0.15s;
-      white-space: nowrap;
-    }
-    .qr-btn:hover {
-      background: rgba(0,255,65,0.16);
-      border-color: rgba(0,255,65,0.5);
-      color: #d4edda;
-    }
-    /* Chip de sugerencia de modificación */
-    .qr-btn.suggest-btn {
-      border-color: rgba(0,255,65,0.18);
-      background: rgba(0,255,65,0.04);
-      color: rgba(212,237,218,0.5);
-      font-size: 12px;
-    }
-    .qr-btn.suggest-btn:hover {
-      background: rgba(0,255,65,0.1);
-      border-color: rgba(0,255,65,0.3);
-      color: rgba(212,237,218,0.8);
-    }
-    /* Nota de comunidad debajo de chips */
-    .chat-note {
-      font-size: 10.5px;
-      color: rgba(212,237,218,0.28);
-      font-style: italic;
-      padding-left: 40px;
-      margin-top: -4px;
-      line-height: 1.5;
-    }
-
-    /* ── Typing indicator ── */
-    #typing-row { display: flex; align-items: flex-end; gap: 8px; }
-    .typing-bubble {
-      background: rgba(10,30,10,0.75);
-      backdrop-filter: blur(12px);
-      border: 1px solid rgba(0,255,65,0.12);
-      border-radius: 16px 16px 16px 4px;
-      padding: 12px 16px;
-      display: flex; gap: 5px; align-items: center;
-    }
-    .typing-dot {
-      width: 6px; height: 6px; border-radius: 50%;
-      background: #00ff41;
-      animation: tdot 1.2s infinite ease-in-out;
-      box-shadow: 0 0 6px #00ff41;
-    }
-    .typing-dot:nth-child(2) { animation-delay: .2s; }
-    .typing-dot:nth-child(3) { animation-delay: .4s; }
-    @keyframes tdot { 0%,80%,100%{transform:translateY(0);opacity:.3} 40%{transform:translateY(-5px);opacity:1} }
-
-    /* ── Mobile chips ── */
-    .chips { display: none; flex-wrap: wrap; gap: 6px; }
-    @media (max-width: 767px) {
-      aside { display: none; }
-      .chips { display: flex; }
-      .header-mobile-hide { display: none !important; }
-      .mobile-welcome { display: flex !important; }
-      .footer-desktop-only { display: none !important; }
-    }
-    /* Salto de fila: fuerza que lo que sigue empiece en una línea nueva.
-       Se usa para separar los chips de aporte/sugerencias del resto.
-       El span ocupa su propia línea de alto cero, así que el `gap` del contenedor
-       se aplica dos veces (arriba y abajo) y la fila siguiente quedaría al doble
-       de distancia. El margen negativo —igual al gap de cada contenedor— lo
-       compensa para que todas las filas queden separadas por lo mismo. */
-    .chip-row-break { flex-basis: 100%; height: 0; margin: 0; padding: 0; border: 0; }
-    /* El margen negativo va en los chips POSTERIORES al salto, no en el salto:
-       el `gap` entre líneas flex no se ve afectado por los márgenes del span,
-       así que hay que subir la fila siguiente para recuperar el gap sobrante. */
-    #landing-chips .chip-row-break ~ .chip { margin-top: -8px; }  /* gap: 8px */
-    .chips .chip-row-break ~ .chip         { margin-top: -6px; }  /* gap: 6px */
-
-    .chip {
-      background: rgba(0,255,65,0.06);
-      border: 1px solid rgba(0,255,65,0.15);
-      color: rgba(212,237,218,0.8);
-      font-size: 11.5px;
-      border-radius: 20px;
-      padding: 5px 12px;
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
-      font-family: inherit;
-    }
-    .chip:hover { background: rgba(0,255,65,0.12); border-color: rgba(0,255,65,0.3); color: #d4edda; }
-
-    /* ── Pinned quick chips (desktop: sticky at top of chat after first message) ── */
-    #pinned-chips {
-      display: none;
-      flex-wrap: wrap;
-      gap: 6px;
-      align-self: stretch;
-      position: sticky;
-      top: 0;
-      z-index: 4;
-      background: rgba(2,11,2,0.97);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      padding-bottom: 12px;
-      border-bottom: 1px solid rgba(0,255,65,0.08);
-      margin-bottom: 4px;
-    }
-    @media (max-width: 767px) {
-      #pinned-chips { display: none !important; }
-    }
-
-    /* ── Landing / Chat states ── */
-    #landing-hero {
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      padding: 20px 20px 28px;
-    }
-    .landing-avatar {
-      width: 80px; height: 80px;
-      border-radius: 18px;
-      border: 2px solid rgba(0,255,65,0.3);
-      box-shadow: 0 0 36px rgba(0,255,65,0.2);
-      margin-bottom: 18px;
-    }
-    .landing-title {
-      font-size: 38px; font-weight: 700; color: #fff;
-      letter-spacing: -0.5px; margin-bottom: 8px;
-    }
-    .landing-sub {
-      font-size: 12px; color: rgba(0,255,65,0.5);
-      font-family: 'JetBrains Mono', monospace;
-    }
-    .mobile-welcome { display: none; }
-    #landing-chips {
-      display: none;
-      flex-wrap: wrap;
-      gap: 8px;
-      justify-content: center;
-      padding: 20px 0 8px;
-    }
-
-    @media (min-width: 768px) {
-      aside { display: none !important; }
-
-      /* Landing state */
-      .is-landing main { align-items: center; justify-content: center; }
-      .is-landing #chat-messages { display: none !important; }
-      .is-landing #landing-hero { display: flex; }
-      .is-landing #landing-chips { display: flex; }
-      .is-landing .input-bar {
-        max-width: 720px; width: 100%;
-        background: transparent; border-top: none; padding: 0 16px;
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/deltix.css?v={{ css_v }}">
+  <script>
+    // Tema elegido a mano (claro/oscuro). Va en el <head> para aplicarlo antes de
+    // dibujar la página y que no parpadee. Sin elección, se sigue al sistema.
+    try {
+      var temaGuardado = localStorage.getItem('deltix_tema');
+      if (temaGuardado === 'light' || temaGuardado === 'dark') {
+        document.documentElement.dataset.theme = temaGuardado;
       }
-      .is-landing .input-form {
-        border: 1px solid rgba(0,255,65,0.22); border-radius: 16px;
-        padding: 6px 10px; background: rgba(5,20,5,0.88);
-        backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-      }
-      .is-landing textarea {
-        border: none !important; background: transparent !important;
-        box-shadow: none !important; font-size: 15px !important;
-      }
-
-      /* Chat state */
-      .is-chat main { align-items: center; }
-      .is-chat #chat-messages { width: 100%; max-width: 820px; }
-      .is-chat .input-bar { width: 100%; max-width: 820px; }
-    }
-
-    /* ── Input bar ── */
-    .input-bar {
-      flex-shrink: 0;
-      background: rgba(3,12,3,0.85);
-      backdrop-filter: blur(20px);
-      border-top: 1px solid rgba(0,255,65,0.1);
-      padding: 12px 16px;
-    }
-    .input-form { display: flex; align-items: flex-end; gap: 10px; }
-    textarea {
-      flex: 1;
-      background: rgba(0,255,65,0.04);
-      border: 1px solid rgba(0,255,65,0.15);
-      border-radius: 14px;
-      padding: 10px 16px;
-      font-size: 13.5px;
-      color: #d4edda;
-      font-family: inherit;
-      resize: none;
-      max-height: 120px;
-      overflow-y: auto;
-      outline: none;
-      transition: border-color 0.2s, box-shadow 0.2s;
-      line-height: 1.5;
-    }
-    textarea::placeholder { color: rgba(212,237,218,0.3); }
-    textarea:focus {
-      border-color: rgba(0,255,65,0.35);
-      box-shadow: 0 0 0 3px rgba(0,255,65,0.07);
-    }
-    .send-btn {
-      width: 42px; height: 42px;
-      border-radius: 12px;
-      border: 1px solid rgba(0,255,65,0.25);
-      background: rgba(0,255,65,0.1);
-      color: #00ff41;
-      display: flex; align-items: center; justify-content: center;
-      cursor: pointer;
-      transition: background 0.15s, box-shadow 0.15s, transform 0.1s;
-      flex-shrink: 0;
-    }
-    .send-btn:hover { background: rgba(0,255,65,0.18); box-shadow: 0 0 16px rgba(0,255,65,0.2); }
-    .send-btn:active { transform: scale(0.93); }
-    .send-btn:disabled { opacity: 0.3; cursor: not-allowed; transform: none; }
-    .send-btn svg { width: 18px; height: 18px; }
-  </style>
+    } catch (e) {}
+  </script>
 </head>
 <body>
 
-  <!-- Header -->
+  <!-- Encabezado -->
   <header>
     <img src="/img/bot_icon.png" alt="Deltix" class="header-avatar">
     <div class="header-brand">
       <div class="header-title">Deltix</div>
-      <div class="header-sub">bot_del_humedal delta_del_paraná</div>
+      <div class="header-sub">El bot del humedal · Delta del Paraná</div>
     </div>
-    <div class="status-dot"></div>
-    <span class="status-label">online</span>
-    <button class="header-mobile-hide" onclick="document.getElementById('modal-aporte').classList.remove('hidden')" style="
-      margin-left: 12px;
-      padding: 7px 14px;
-      border-radius: 10px;
-      border: 1px solid rgba(0,255,65,0.35);
-      background: rgba(0,255,65,0.08);
-      color: #00ff41;
-      font-size: 13px;
-      font-weight: 600;
-      font-family: inherit;
-      cursor: pointer;
-      transition: background 0.15s, box-shadow 0.15s;
-      white-space: nowrap;
-    " onmouseover="this.style.background='rgba(0,255,65,0.16)';this.style.boxShadow='0 0 14px rgba(0,255,65,0.2)'"
-       onmouseout="this.style.background='rgba(0,255,65,0.08)';this.style.boxShadow='none'">
-      ☕ Aportá
-    </button>
-    <button class="header-mobile-hide" onclick="document.getElementById('modal-sugerencia').classList.remove('hidden')" style="
-      margin-left: 8px;
-      padding: 7px 14px;
-      border-radius: 10px;
-      border: 1px solid rgba(0,255,65,0.35);
-      background: rgba(0,255,65,0.08);
-      color: #00ff41;
-      font-size: 13px;
-      font-weight: 600;
-      font-family: inherit;
-      cursor: pointer;
-      transition: background 0.15s, box-shadow 0.15s;
-      white-space: nowrap;
-    " onmouseover="this.style.background='rgba(0,255,65,0.16)';this.style.boxShadow='0 0 14px rgba(0,255,65,0.2)'"
-       onmouseout="this.style.background='rgba(0,255,65,0.08)';this.style.boxShadow='none'">
-      💡 Sugerí algo
-    </button>
+    <div class="header-acciones">
+      <button class="btn-header solo-escritorio" onclick="abrirModal('sugerencia')">💡 Sugerí algo</button>
+      <button class="btn-header solo-escritorio" onclick="abrirModal('aporte')">☕ Aportá</button>
+      <button class="btn-header btn-emergencias" onclick="abrirModal('emergencias')" aria-label="Contactos de emergencia">
+        🚨<span class="solo-escritorio">Emergencias</span>
+      </button>
+      <div class="menu-mas-contenedor">
+        <button class="btn-header btn-header--icono" id="boton-menu-mas" onclick="alternarMenuMas()"
+                aria-label="Más opciones" aria-haspopup="true" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+        </button>
+        <div class="menu-mas hidden" id="menu-mas" role="menu">
+          <button class="menu-mas-item solo-movil" role="menuitem" onclick="cerrarMenuMas(); abrirModal('sugerencia')">💡 Sugerí algo</button>
+          <button class="menu-mas-item solo-movil" role="menuitem" onclick="cerrarMenuMas(); abrirModal('aporte')">☕ Aportá a Deltix</button>
+          <button class="menu-mas-item" role="menuitem" onclick="alternarTema()">
+            <svg class="icono-luna" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+            <svg class="icono-sol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+            <span id="texto-tema">Cambiar a modo oscuro</span>
+          </button>
+          <a class="menu-mas-item" role="menuitem" href="https://t.me/deltix_del_humedal_bot" target="_blank" rel="noopener">
+            ✈️ Chatear en Telegram
+          </a>
+        </div>
+      </div>
+    </div>
   </header>
 
-  <!-- Modal aporte -->
-  <div id="modal-aporte" class="hidden" style="
-    position: fixed; inset: 0; z-index: 100;
-    background: rgba(0,0,0,0.7);
-    backdrop-filter: blur(6px);
-    display: flex; align-items: center; justify-content: center;
-  " onclick="if(event.target===this) this.classList.add('hidden')">
-    <div style="
-      background: rgba(6,18,6,0.97);
-      border: 1px solid rgba(0,255,65,0.2);
-      border-radius: 20px;
-      padding: 32px 28px;
-      max-width: 360px;
-      width: 90%;
-      box-shadow: 0 0 60px rgba(0,255,65,0.1);
-      text-align: center;
-      position: relative;
-    ">
-      <button onclick="document.getElementById('modal-aporte').classList.add('hidden')" style="
-        position: absolute; top: 14px; right: 16px;
-        background: none; border: none; color: rgba(0,255,65,0.4);
-        font-size: 20px; cursor: pointer; line-height: 1;
-      ">×</button>
-
-      <img src="/img/bot_icon.png" alt="Deltix" style="width:72px;height:72px;border-radius:14px;border:1.5px solid rgba(0,255,65,0.3);box-shadow:0 0 20px rgba(0,255,65,0.15);margin:0 auto 14px;display:block;">
-      <h2 style="color: #fff; font-size: 18px; font-weight: 700; margin-bottom: 8px;">Bancá a Deltix</h2>
-      <p style="color: rgba(212,237,218,0.6); font-size: 13px; line-height: 1.6; margin-bottom: 24px;">
+  <!-- Ventana: aporte -->
+  <div id="modal-aporte" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-aporte">
+    <div class="modal-card modal-card--aporte">
+      <button class="modal-cerrar" onclick="cerrarModal('aporte')" aria-label="Cerrar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <img src="/img/bot_icon.png" alt="" class="aporte-avatar">
+      <h2 class="aporte-titulo" id="titulo-aporte">Bancá a Deltix</h2>
+      <p class="aporte-texto">
         Deltix es un proyecto independiente y comunitario del Delta del Paraná. Tu aporte ayuda a mantenerlo vivo.
       </p>
 
-      <!-- Cafecito -->
-      <a href="https://cafecito.app/deltix" target="_blank" rel="noopener" style="
-        display: flex; align-items: center; justify-content: center; gap: 10px;
-        padding: 13px 20px;
-        background: rgba(0,255,65,0.1);
-        border: 1px solid rgba(0,255,65,0.25);
-        border-radius: 12px;
-        color: #d4edda;
-        font-size: 14px;
-        font-weight: 600;
-        text-decoration: none;
-        margin-bottom: 14px;
-        transition: background 0.15s;
-      " onmouseover="this.style.background='rgba(0,255,65,0.18)'"
-         onmouseout="this.style.background='rgba(0,255,65,0.1)'">
+      <a href="https://cafecito.app/deltix" target="_blank" rel="noopener" class="aporte-cafecito">
         ☕ Ir a Cafecito
-        <span style="font-size: 11px; font-weight: 400; color: rgba(212,237,218,0.5);">cafecito.app/deltix</span>
+        <span class="aporte-cafecito-url">cafecito.app/deltix</span>
       </a>
 
-      <!-- Alias -->
-      <div style="
-        background: rgba(0,0,0,0.3);
-        border: 1px solid rgba(0,255,65,0.12);
-        border-radius: 12px;
-        padding: 14px 16px;
-        text-align: left;
-      ">
-        <p style="font-size: 11px; color: rgba(212,237,218,0.45); margin-bottom: 6px; font-family: 'JetBrains Mono', monospace; letter-spacing: 0.5px;">TRANSFERENCIA BANCARIA</p>
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-          <span style="font-family: 'JetBrains Mono', monospace; font-size: 15px; color: #00ff41; font-weight: 500;">deltix.bot</span>
-          <button onclick="navigator.clipboard.writeText('deltix.bot').then(() => { this.textContent='¡Copiado!'; setTimeout(()=>this.textContent='Copiar',1800) })" style="
-            background: rgba(0,255,65,0.1); border: 1px solid rgba(0,255,65,0.2);
-            color: rgba(0,255,65,0.7); font-size: 11px; border-radius: 7px;
-            padding: 4px 10px; cursor: pointer; font-family: inherit;
-            transition: background 0.15s;
-          ">Copiar</button>
+      <div class="aporte-alias">
+        <p class="aporte-alias-etiqueta">Transferencia bancaria</p>
+        <div class="aporte-alias-fila">
+          <span class="aporte-alias-valor">deltix.bot</span>
+          <button class="btn-copiar" onclick="navigator.clipboard.writeText('deltix.bot').then(() => { this.textContent='¡Copiado!'; setTimeout(()=>this.textContent='Copiar',1800) })">Copiar</button>
         </div>
-        <p style="font-size: 11px; color: rgba(212,237,218,0.35); margin-top: 5px;">Cuenta de Facu · CVU/Alias</p>
+        <p class="aporte-alias-nota">Cuenta de Facu · CVU/Alias</p>
       </div>
     </div>
   </div>
 
-  <!-- Modal emprendimiento -->
-  <div id="modal-join" class="hidden" style="
-    position: fixed; inset: 0; z-index: 100;
-    background: rgba(0,0,0,0.7);
-    backdrop-filter: blur(6px);
-    display: flex; align-items: center; justify-content: center;
-    padding: 20px;
-  ">
-    <div style="
-      background: rgba(5,20,5,0.97);
-      border: 1px solid rgba(0,255,65,0.2);
-      border-radius: 20px;
-      padding: 28px 24px;
-      max-width: 460px; width: 100%;
-      box-shadow: 0 0 60px rgba(0,255,65,0.1);
-      max-height: 90vh; overflow-y: auto;
-    ">
-      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
-        <span style="font-size:18px; font-weight:700; color:#fff;">🌿 Sumá tu emprendimiento</span>
-        <button onclick="document.getElementById('modal-join').classList.add('hidden')"
-          style="background:none;border:none;color:rgba(212,237,218,0.4);font-size:20px;cursor:pointer;line-height:1;">✕</button>
+  <!-- Ventana: sumar emprendimiento -->
+  <div id="modal-join" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-join">
+    <div class="modal-card">
+      <div class="modal-cabecera">
+        <h2 class="modal-titulo" id="titulo-join">🌿 Sumá tu emprendimiento</h2>
+        <button class="modal-cerrar" onclick="cerrarModal('join')" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
       </div>
-      <p style="font-size:12px; color:rgba(212,237,218,0.5); margin-bottom:18px; line-height:1.5;">
+      <p class="modal-texto">
         Completá el formulario y el equipo Deltix se va a comunicar con vos para agregarte a la agenda del río.
       </p>
 
-      <label style="font-size:12px; color:rgba(0,255,65,0.7); font-family:'JetBrains Mono',monospace; display:block; margin-bottom:4px;">Nombre del emprendimiento *</label>
-      <input id="join-nombre" type="text" placeholder="Ej: Amanita Canoa" style="
-        width:100%; padding:10px 12px; margin-bottom:12px;
-        background:rgba(0,255,65,0.05); border:1px solid rgba(0,255,65,0.2);
-        border-radius:8px; color:#d4edda; font-family:inherit; font-size:13px; outline:none;
-      ">
+      <label class="campo-etiqueta" for="join-nombre">Nombre del emprendimiento *</label>
+      <input id="join-nombre" type="text" placeholder="Ej: Amanita Canoa" class="campo">
 
-      <label style="font-size:12px; color:rgba(0,255,65,0.7); font-family:'JetBrains Mono',monospace; display:block; margin-bottom:4px;">Tipo de actividad</label>
-      <input id="join-tipo" type="text" placeholder="Ej: Gastronomía, Kayaks, Alojamiento..." style="
-        width:100%; padding:10px 12px; margin-bottom:12px;
-        background:rgba(0,255,65,0.05); border:1px solid rgba(0,255,65,0.2);
-        border-radius:8px; color:#d4edda; font-family:inherit; font-size:13px; outline:none;
-      ">
+      <label class="campo-etiqueta" for="join-tipo">Tipo de actividad</label>
+      <input id="join-tipo" type="text" placeholder="Ej: Gastronomía, Kayaks, Alojamiento..." class="campo">
 
-      <label style="font-size:12px; color:rgba(0,255,65,0.7); font-family:'JetBrains Mono',monospace; display:block; margin-bottom:4px;">Descripción breve</label>
-      <textarea id="join-descripcion" rows="3" placeholder="Contanos qué ofrecés..." style="
-        width:100%; padding:10px 12px; margin-bottom:12px;
-        background:rgba(0,255,65,0.05); border:1px solid rgba(0,255,65,0.2);
-        border-radius:8px; color:#d4edda; font-family:inherit; font-size:13px; outline:none; resize:none;
-      "></textarea>
+      <label class="campo-etiqueta" for="join-descripcion">Descripción breve</label>
+      <textarea id="join-descripcion" rows="3" placeholder="Contanos qué ofrecés..." class="campo"></textarea>
 
-      <label style="font-size:12px; color:rgba(0,255,65,0.7); font-family:'JetBrains Mono',monospace; display:block; margin-bottom:4px;">Instagram</label>
-      <input id="join-instagram" type="text" placeholder="@tu_cuenta o link completo" style="
-        width:100%; padding:10px 12px; margin-bottom:12px;
-        background:rgba(0,255,65,0.05); border:1px solid rgba(0,255,65,0.2);
-        border-radius:8px; color:#d4edda; font-family:inherit; font-size:13px; outline:none;
-      ">
+      <label class="campo-etiqueta" for="join-instagram">Instagram</label>
+      <input id="join-instagram" type="text" placeholder="@tu_cuenta o link completo" class="campo">
 
-      <label style="font-size:12px; color:rgba(0,255,65,0.7); font-family:'JetBrains Mono',monospace; display:block; margin-bottom:4px;">Teléfono o email de contacto</label>
-      <input id="join-contacto" type="text" placeholder="Ej: 1155556666 o hola@ejemplo.com" style="
-        width:100%; padding:10px 12px; margin-bottom:6px;
-        background:rgba(0,255,65,0.05); border:1px solid rgba(0,255,65,0.2);
-        border-radius:8px; color:#d4edda; font-family:inherit; font-size:13px; outline:none;
-      ">
+      <label class="campo-etiqueta" for="join-contacto">Teléfono o email de contacto</label>
+      <input id="join-contacto" type="text" placeholder="Ej: 1155556666 o hola@ejemplo.com" class="campo">
 
-      <div id="join-feedback" style="font-size:12px; min-height:18px; margin-bottom:8px; color:rgba(0,255,65,0.7);"></div>
-      <button onclick="submitJoin()" style="
-        width:100%; padding:12px;
-        border-radius:10px; border:1px solid rgba(0,255,65,0.4);
-        background:rgba(0,255,65,0.1); color:#00ff41;
-        font-size:14px; font-weight:600; font-family:inherit; cursor:pointer;
-        transition:background 0.15s;
-      " onmouseover="this.style.background='rgba(0,255,65,0.2)'"
-         onmouseout="this.style.background='rgba(0,255,65,0.1)'">
-        Enviar solicitud
-      </button>
+      <div id="join-feedback" class="form-aviso" role="status"></div>
+      <button class="btn-enviar" onclick="submitJoin()">Enviar solicitud</button>
     </div>
   </div>
 
-  <!-- Modal solicitud de datos -->
-  <div id="modal-data-request" class="hidden" style="
-    position: fixed; inset: 0; z-index: 100;
-    background: rgba(0,0,0,0.7);
-    backdrop-filter: blur(6px);
-    display: flex; align-items: center; justify-content: center;
-    padding: 20px;
-  ">
-    <div style="
-      background: rgba(5,20,5,0.97);
-      border: 1px solid rgba(0,255,65,0.2);
-      border-radius: 20px;
-      padding: 28px 24px;
-      max-width: 420px; width: 100%;
-      box-shadow: 0 0 60px rgba(0,255,65,0.1);
-    ">
-      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
-        <span style="font-size:18px; font-weight:700; color:#fff;">✏️ Cambiar o dar de baja</span>
-        <button onclick="document.getElementById('modal-data-request').classList.add('hidden')"
-          style="background:none;border:none;color:rgba(212,237,218,0.4);font-size:20px;cursor:pointer;line-height:1;">✕</button>
+  <!-- Ventana: cambiar o dar de baja datos -->
+  <div id="modal-data-request" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-data-request">
+    <div class="modal-card">
+      <div class="modal-cabecera">
+        <h2 class="modal-titulo" id="titulo-data-request">✏️ Cambiar o dar de baja</h2>
+        <button class="modal-cerrar" onclick="cerrarModal('data-request')" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
       </div>
-      <p style="font-size:12px; color:rgba(212,237,218,0.5); margin-bottom:18px; line-height:1.5;">
+      <p class="modal-texto">
         Si querés modificar o eliminar la información de tu emprendimiento de la agenda del río, completá este formulario y nos contactamos a la brevedad.
       </p>
 
-      <label style="font-size:12px; color:rgba(0,255,65,0.7); font-family:'JetBrains Mono',monospace; display:block; margin-bottom:4px;">Nombre del emprendimiento *</label>
-      <input id="dr-nombre" type="text" placeholder="Nombre tal como figura en la agenda" style="
-        width:100%; padding:10px 12px; margin-bottom:12px;
-        background:rgba(0,255,65,0.05); border:1px solid rgba(0,255,65,0.2);
-        border-radius:8px; color:#d4edda; font-family:inherit; font-size:13px; outline:none;
-      ">
+      <label class="campo-etiqueta" for="dr-nombre">Nombre del emprendimiento *</label>
+      <input id="dr-nombre" type="text" placeholder="Nombre tal como figura en la agenda" class="campo">
 
-      <label style="font-size:12px; color:rgba(0,255,65,0.7); font-family:'JetBrains Mono',monospace; display:block; margin-bottom:4px;">¿Qué necesitás?</label>
-      <textarea id="dr-solicitud" rows="3" placeholder="Ej: Quiero dar de baja mi emprendimiento / Quiero cambiar mi número de contacto a..." style="
-        width:100%; padding:10px 12px; margin-bottom:6px;
-        background:rgba(0,255,65,0.05); border:1px solid rgba(0,255,65,0.2);
-        border-radius:8px; color:#d4edda; font-family:inherit; font-size:13px; outline:none; resize:none;
-      "></textarea>
+      <label class="campo-etiqueta" for="dr-solicitud">¿Qué necesitás?</label>
+      <textarea id="dr-solicitud" rows="3" placeholder="Ej: Quiero dar de baja mi emprendimiento / Quiero cambiar mi número de contacto a..." class="campo"></textarea>
 
-      <div id="dr-feedback" style="font-size:12px; min-height:18px; margin-bottom:8px; color:rgba(0,255,65,0.7);"></div>
-      <button onclick="submitDataRequest()" style="
-        width:100%; padding:12px;
-        border-radius:10px; border:1px solid rgba(0,255,65,0.4);
-        background:rgba(0,255,65,0.1); color:#00ff41;
-        font-size:14px; font-weight:600; font-family:inherit; cursor:pointer;
-        transition:background 0.15s;
-      " onmouseover="this.style.background='rgba(0,255,65,0.2)'"
-         onmouseout="this.style.background='rgba(0,255,65,0.1)'">
-        Enviar solicitud
-      </button>
+      <div id="dr-feedback" class="form-aviso" role="status"></div>
+      <button class="btn-enviar" onclick="submitDataRequest()">Enviar solicitud</button>
     </div>
   </div>
 
-  <!-- Modal sugerencia -->
-  <div id="modal-sugerencia" class="hidden" style="
-    position: fixed; inset: 0; z-index: 100;
-    background: rgba(0,0,0,0.7);
-    backdrop-filter: blur(6px);
-    display: flex; align-items: center; justify-content: center;
-    padding: 20px;
-  ">
-    <div style="
-      background: rgba(5,20,5,0.97);
-      border: 1px solid rgba(0,255,65,0.2);
-      border-radius: 20px;
-      padding: 28px 24px;
-      max-width: 420px; width: 100%;
-      box-shadow: 0 0 60px rgba(0,255,65,0.1);
-    ">
-      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
-        <span style="font-size:18px; font-weight:700; color:#fff;">💡 Sugerí algo</span>
-        <button onclick="document.getElementById('modal-sugerencia').classList.add('hidden')"
-          style="background:none;border:none;color:rgba(212,237,218,0.4);font-size:20px;cursor:pointer;line-height:1;">✕</button>
+  <!-- Ventana: sugerencia -->
+  <div id="modal-sugerencia" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-sugerencia">
+    <div class="modal-card">
+      <div class="modal-cabecera">
+        <h2 class="modal-titulo" id="titulo-sugerencia">💡 Sugerí algo</h2>
+        <button class="modal-cerrar" onclick="cerrarModal('sugerencia')" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
       </div>
-      <p style="font-size:13px; color:rgba(212,237,218,0.6); margin-bottom:16px; line-height:1.5;">
+      <p class="modal-texto">
         ¿Tenés una idea, corrección o dato útil para el Delta? Escribila acá y le llega directamente al equipo Deltix.
       </p>
-      <textarea id="sugerencia-input" rows="4" placeholder="Escribí tu sugerencia..." style="
-        width: 100%; padding: 12px 14px;
-        background: rgba(0,255,65,0.05);
-        border: 1px solid rgba(0,255,65,0.2);
-        border-radius: 10px;
-        color: #d4edda; font-family: inherit; font-size: 14px;
-        resize: none; outline: none;
-        transition: border-color 0.2s;
-      " onfocus="this.style.borderColor='rgba(0,255,65,0.5)'"
-         onblur="this.style.borderColor='rgba(0,255,65,0.2)'"></textarea>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px;">
+      <label class="campo-etiqueta" for="sugerencia-input">Tu sugerencia</label>
+      <textarea id="sugerencia-input" rows="4" placeholder="Escribí tu sugerencia..." class="campo"></textarea>
+      <div class="campos-dos-columnas">
         <div>
-          <label style="display:block; font-size:11px; margin-bottom:4px; color:rgba(0,255,65,0.55); letter-spacing:0.03em;">
-            Nombre <span style="color:rgba(0,255,65,0.4); font-style:italic;">(opcional)</span>
-          </label>
-          <input id="sugerencia-nombre" type="text" placeholder="Tu nombre..." style="
-            width: 100%; padding: 9px 12px; box-sizing: border-box;
-            background: rgba(0,255,65,0.04);
-            border: 1px solid rgba(0,255,65,0.18);
-            border-radius: 8px;
-            color: #d4edda; font-family: inherit; font-size: 13px;
-            outline: none; transition: border-color 0.2s;
-          " onfocus="this.style.borderColor='rgba(0,255,65,0.45)'"
-             onblur="this.style.borderColor='rgba(0,255,65,0.18)'">
+          <label class="campo-etiqueta" for="sugerencia-nombre">Nombre <span class="campo-opcional">(opcional)</span></label>
+          <input id="sugerencia-nombre" type="text" placeholder="Tu nombre..." class="campo">
         </div>
         <div>
-          <label style="display:block; font-size:11px; margin-bottom:4px; color:rgba(0,255,65,0.55); letter-spacing:0.03em;">
-            Contacto <span style="color:rgba(0,255,65,0.4); font-style:italic;">(opcional)</span>
-          </label>
-          <input id="sugerencia-contacto" type="text" placeholder="Email o teléfono..." style="
-            width: 100%; padding: 9px 12px; box-sizing: border-box;
-            background: rgba(0,255,65,0.04);
-            border: 1px solid rgba(0,255,65,0.18);
-            border-radius: 8px;
-            color: #d4edda; font-family: inherit; font-size: 13px;
-            outline: none; transition: border-color 0.2s;
-          " onfocus="this.style.borderColor='rgba(0,255,65,0.45)'"
-             onblur="this.style.borderColor='rgba(0,255,65,0.18)'">
+          <label class="campo-etiqueta" for="sugerencia-contacto">Contacto <span class="campo-opcional">(opcional)</span></label>
+          <input id="sugerencia-contacto" type="text" placeholder="Email o teléfono..." class="campo">
         </div>
       </div>
-      <div id="sugerencia-feedback" style="font-size:12px; min-height:18px; margin-top:6px; color:rgba(0,255,65,0.7);"></div>
-      <button onclick="submitSugerencia()" style="
-        margin-top: 14px; width: 100%;
-        padding: 12px;
-        border-radius: 10px;
-        border: 1px solid rgba(0,255,65,0.4);
-        background: rgba(0,255,65,0.1);
-        color: #00ff41; font-size: 14px; font-weight: 600;
-        font-family: inherit; cursor: pointer;
-        transition: background 0.15s;
-      " onmouseover="this.style.background='rgba(0,255,65,0.2)'"
-         onmouseout="this.style.background='rgba(0,255,65,0.1)'">
-        Enviar sugerencia
-      </button>
+      <div id="sugerencia-feedback" class="form-aviso" role="status"></div>
+      <button class="btn-enviar" onclick="submitSugerencia()">Enviar sugerencia</button>
     </div>
   </div>
 
-  <!-- Modal emergencias -->
-  <div id="modal-emergencias" class="hidden" style="
-    position: fixed; inset: 0; z-index: 100;
-    background: rgba(0,0,0,0.75);
-    backdrop-filter: blur(6px);
-    display: flex; align-items: center; justify-content: center;
-    padding: 20px;
-  ">
-    <div style="
-      background: rgba(8,5,5,0.98);
-      border: 1px solid rgba(255,60,60,0.35);
-      border-radius: 20px;
-      padding: 26px 22px;
-      max-width: 440px; width: 100%;
-      box-shadow: 0 0 60px rgba(255,60,60,0.12);
-      max-height: 90vh; overflow-y: auto;
-    ">
-      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:18px;">
-        <span style="font-size:18px; font-weight:700; color:#fff;">🚨 Contactos de Emergencia</span>
-        <button onclick="document.getElementById('modal-emergencias').classList.add('hidden')"
-          style="background:none;border:none;color:rgba(212,237,218,0.4);font-size:20px;cursor:pointer;line-height:1;">✕</button>
+  <!-- Ventana: emergencias. Los números son enlaces tel: para llamar con un toque. -->
+  <div id="modal-emergencias" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-emergencias">
+    <div class="modal-card modal-card--emergencias">
+      <div class="modal-cabecera">
+        <h2 class="modal-titulo" id="titulo-emergencias">🚨 Contactos de emergencia</h2>
+        <button class="modal-cerrar" onclick="cerrarModal('emergencias')" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
       </div>
+      <p class="emerg-aviso">Tocá un número para llamar.</p>
 
-      <div style="display:flex; flex-direction:column; gap:10px;">
-
-        <div style="background:rgba(255,60,60,0.08); border:1px solid rgba(255,60,60,0.25); border-radius:12px; padding:12px 14px;">
-          <div style="font-size:12px; color:rgba(255,120,120,0.8); font-weight:600; margin-bottom:6px; letter-spacing:0.05em;">SET — EMERGENCIAS MÉDICAS</div>
-          <div style="font-size:22px; font-weight:800; color:#ff6060; letter-spacing:0.05em;">107</div>
-          <div style="font-size:13px; color:rgba(212,200,200,0.8); margin-top:3px;">4512-9997 / 9998 / 9999</div>
-        </div>
-
-        <div style="background:rgba(255,140,0,0.08); border:1px solid rgba(255,140,0,0.25); border-radius:12px; padding:12px 14px;">
-          <div style="font-size:12px; color:rgba(255,180,80,0.8); font-weight:600; margin-bottom:6px; letter-spacing:0.05em;">BOMBEROS</div>
-          <div style="font-size:22px; font-weight:800; color:#ff8c00; letter-spacing:0.05em;">100</div>
-          <div style="font-size:13px; color:rgba(212,200,190,0.8); margin-top:3px;">4749-2222 · 4731-2222 · 4715-2222</div>
-        </div>
-
-        <div style="background:rgba(255,80,80,0.07); border:1px solid rgba(255,80,80,0.2); border-radius:12px; padding:12px 14px;">
-          <div style="font-size:12px; color:rgba(255,130,80,0.85); font-weight:600; margin-bottom:6px; letter-spacing:0.05em;">‼️ DENUNCIAS POR QUEMAS</div>
-          <div style="font-size:18px; font-weight:800; color:#ff7050; letter-spacing:0.03em;">0800-122-84473</div>
-          <div style="font-size:12px; color:rgba(212,200,190,0.65); margin-top:3px;">Línea gratuita</div>
-        </div>
-
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-          <div style="background:rgba(60,100,255,0.07); border:1px solid rgba(60,100,255,0.22); border-radius:12px; padding:12px 14px;">
-            <div style="font-size:11px; color:rgba(120,160,255,0.8); font-weight:600; margin-bottom:5px; letter-spacing:0.05em;">POLICÍA / COT</div>
-            <div style="font-size:22px; font-weight:800; color:#6090ff; letter-spacing:0.05em;">911</div>
-            <div style="font-size:12px; color:rgba(200,210,230,0.7); margin-top:3px;">4580-5224</div>
-          </div>
-          <div style="background:rgba(0,200,180,0.07); border:1px solid rgba(0,200,180,0.22); border-radius:12px; padding:12px 14px;">
-            <div style="font-size:11px; color:rgba(80,220,200,0.8); font-weight:600; margin-bottom:5px; letter-spacing:0.05em;">PREFECTURA</div>
-            <div style="font-size:22px; font-weight:800; color:#00c8b4; letter-spacing:0.05em;">106</div>
-            <div style="font-size:12px; color:rgba(200,230,225,0.7); margin-top:3px;">4512-4903</div>
+      <div class="emerg-lista">
+        <div class="emerg-tarjeta emerg-tarjeta--medica">
+          <div class="emerg-nombre">SET — Emergencias médicas</div>
+          <a class="emerg-numero" href="tel:107">107</a>
+          <div class="emerg-detalle">
+            <a href="tel:+541145129997">4512-9997</a> ·
+            <a href="tel:+541145129998">4512-9998</a> ·
+            <a href="tel:+541145129999">4512-9999</a>
           </div>
         </div>
 
+        <div class="emerg-tarjeta emerg-tarjeta--bomberos">
+          <div class="emerg-nombre">Bomberos</div>
+          <a class="emerg-numero" href="tel:100">100</a>
+          <div class="emerg-detalle">
+            <a href="tel:+541147492222">4749-2222</a> ·
+            <a href="tel:+541147312222">4731-2222</a> ·
+            <a href="tel:+541147152222">4715-2222</a>
+          </div>
+        </div>
+
+        <div class="emerg-tarjeta emerg-tarjeta--quemas">
+          <div class="emerg-nombre">‼️ Denuncias por quemas</div>
+          <a class="emerg-numero" href="tel:080012284473">0800-122-84473</a>
+          <div class="emerg-detalle">Línea gratuita</div>
+        </div>
+
+        <div class="emerg-grilla">
+          <div class="emerg-tarjeta emerg-tarjeta--policia">
+            <div class="emerg-nombre">Policía / COT</div>
+            <a class="emerg-numero" href="tel:911">911</a>
+            <div class="emerg-detalle"><a href="tel:+541145805224">4580-5224</a></div>
+          </div>
+          <div class="emerg-tarjeta emerg-tarjeta--prefectura">
+            <div class="emerg-nombre">Prefectura</div>
+            <a class="emerg-numero" href="tel:106">106</a>
+            <div class="emerg-detalle"><a href="tel:+541145124903">4512-4903</a></div>
+          </div>
+        </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Visor de imágenes -->
+  <div id="visor" class="visor hidden" role="dialog" aria-modal="true" aria-label="Imagen ampliada">
+    <div class="visor-barra">
+      <span class="visor-ayuda">Tocá la imagen para ampliarla</span>
+      <div class="visor-botones">
+        <a class="visor-boton" id="visor-original" href="#" target="_blank" rel="noopener">Abrir original</a>
+        <button class="visor-boton" onclick="cerrarVisor()" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="visor-area" id="visor-area">
+      <img id="visor-imagen" src="" alt="">
     </div>
   </div>
 
   <div class="layout is-landing" id="app-layout">
-
-    <!-- Chat + Input -->
     <main>
 
-      <!-- Landing hero (desktop, visible before first message) -->
+      <!-- Portada (escritorio, antes del primer mensaje) -->
       <div id="landing-hero">
-        <img src="/img/bot_icon.png" alt="Deltix" class="landing-avatar">
+        <img src="/img/bot_icon.png" alt="" class="landing-avatar">
         <h1 class="landing-title">Deltix</h1>
-        <p class="landing-sub">bot_del_humedal · delta_del_paraná</p>
+        <p class="landing-sub">El bot del humedal · Delta del Paraná</p>
       </div>
 
-      <!-- Chat messages -->
-      <div id="chat-messages">
-
-        <!-- Pinned quick chips (desktop only, shown after first message) -->
-        <div id="pinned-chips">
-          <button class="chip" onclick="sendQuick('mareas')">🌊 Mareas INA</button>
-          <button class="chip" onclick="sendQuick('hidrografia')">⚓️ Mareas Hidrografía</button>
-          <button class="chip" onclick="sendQuick('colectivas')">⛵ Lanchas Colectivas</button>
-          <button class="chip" onclick="sendQuick('windguru')">💨 Windgurú</button>
-          <button class="chip" onclick="sendQuick('clima')">🌤️ Clima</button>
-          <button class="chip" onclick="sendQuick('almaceneras')">🛒 Almaceneras</button>
-          <button class="chip" onclick="sendQuick('agenda del rio')">🌿 Agenda del Río</button>
-          <button class="chip" onclick="sendQuick('memes')">😄 Memes</button>
-          <button class="chip" onclick="document.getElementById('modal-emergencias').classList.remove('hidden')">🚨 Contactos emergencias</button>
-        </div>
-
-        <!-- Welcome (mobile only) -->
+      <!-- Mensajes -->
+      <div id="chat-messages" aria-live="polite">
+        <!-- Bienvenida (solo celular) -->
         <div class="msg-row mobile-welcome">
           <img src="/img/bot_icon.png" alt="Deltix" class="bot-avatar">
           <div class="msg-col">
             <div class="bubble bot">
-              Hola! Soy <strong>Deltix</strong>, el bot del humedal 🌿<br>
-              <span style="font-size:12px;color:rgba(212,237,218,0.55);">Preguntame sobre clima, mareas, hidrografía, colectivas, almaceneras o actividades del Delta del Paraná.</span>
+              ¡Hola! Soy <strong>Deltix</strong>, el bot del humedal 🌿
+              <span class="bienvenida-detalle">Preguntame sobre mareas, colectivas, clima, almaceneras o actividades del Delta del Paraná, o tocá uno de los botones de abajo.</span>
             </div>
           </div>
         </div>
+      </div>
 
-        <!-- Mobile chips -->
-        <div class="chips">
-          <button class="chip" onclick="sendQuick('mareas')">🌊 Mareas INA</button>
-          <button class="chip" onclick="sendQuick('hidrografia')">⚓️ Mareas Hidrografía</button>
-          <button class="chip" onclick="sendQuick('colectivas')">⛵ Lanchas Colectivas</button>
-          <button class="chip" onclick="sendQuick('windguru')">💨 Windgurú</button>
+      <!-- Barra de escritura con los accesos rápidos -->
+      <div class="input-bar">
+        <nav class="accesos" aria-label="Accesos rápidos">
+          <button class="chip" onclick="sendQuick('mareas')">🌊 Mareas</button>
+          <button class="chip" onclick="sendQuick('colectivas')">⛵ Colectivas</button>
           <button class="chip" onclick="sendQuick('clima')">🌤️ Clima</button>
+          <button class="chip" onclick="sendQuick('windguru')">💨 Windgurú</button>
           <button class="chip" onclick="sendQuick('almaceneras')">🛒 Almaceneras</button>
           <button class="chip" onclick="sendQuick('agenda del rio')">🌿 Agenda del Río</button>
           <button class="chip" onclick="sendQuick('memes')">😄 Memes</button>
-          <button class="chip" onclick="document.getElementById('modal-emergencias').classList.remove('hidden')">🚨 Contactos emergencias</button>
-          <span class="chip-row-break"></span>
-          <button class="chip" onclick="document.getElementById('modal-aporte').classList.remove('hidden')">☕ Aportá</button>
-          <button class="chip" onclick="document.getElementById('modal-sugerencia').classList.remove('hidden')">💡 Sugerí algo</button>
-        </div>
-
-      </div>
-
-      <!-- Input bar -->
-      <div class="input-bar">
+        </nav>
         <form class="input-form" id="chat-form">
-          <textarea id="message-input" rows="1" placeholder="Preguntá sobre el Delta del Paraná..."></textarea>
-          <button type="submit" class="send-btn" id="send-btn">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" style="transform:rotate(90deg)">
-              <path d="M3.478 2.405a.75.75 0 00-.926.94l2.432 7.905H13.5a.75.75 0 010 1.5H4.984l-2.432 7.905a.75.75 0 00.926.94 60.519 60.519 0 0018.445-8.986.75.75 0 000-1.218A60.517 60.517 0 003.478 2.405z"/>
+          <textarea id="message-input" rows="1" placeholder="Preguntá sobre el Delta del Paraná..." aria-label="Escribí tu consulta"></textarea>
+          <button type="submit" class="send-btn" id="send-btn" aria-label="Enviar">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 19V5M5 12l7-7 7 7"/>
             </svg>
           </button>
         </form>
-        <!-- Desktop landing chips (hidden after first message) -->
-        <div id="landing-chips">
-          <button class="chip" onclick="sendQuick('mareas')">🌊 Mareas INA</button>
-          <button class="chip" onclick="sendQuick('hidrografia')">⚓️ Mareas Hidrografía</button>
-          <button class="chip" onclick="sendQuick('colectivas')">⛵ Lanchas Colectivas</button>
-          <button class="chip" onclick="sendQuick('windguru')">💨 Windgurú</button>
-          <button class="chip" onclick="sendQuick('clima')">🌤️ Clima</button>
-          <button class="chip" onclick="sendQuick('almaceneras')">🛒 Almaceneras</button>
-          <button class="chip" onclick="sendQuick('agenda del rio')">🌿 Agenda del Río</button>
-          <button class="chip" onclick="sendQuick('memes')">😄 Memes</button>
-          <button class="chip" onclick="document.getElementById('modal-emergencias').classList.remove('hidden')">🚨 Contactos emergencias</button>
-          <span class="chip-row-break"></span>
-          <button class="chip" onclick="document.getElementById('modal-aporte').classList.remove('hidden')">☕ Aportá</button>
-          <button class="chip" onclick="document.getElementById('modal-sugerencia').classList.remove('hidden')">💡 Sugerí algo</button>
-        </div>
       </div>
     </main>
   </div>
 
+  <!-- Pie -->
+  <footer class="pie">
+    <a href="https://pymetech.com.ar" target="_blank" rel="noopener" class="pie-enlace pie-escritorio">
+      Bots a medida: PyMeTech ↗
+    </a>
+    <a href="mailto:marajadesantelmo@gmail.com" class="pie-enlace pie-escritorio">
+      ✉️ Contactar al equipo Deltix
+    </a>
+    <a href="https://t.me/deltix_del_humedal_bot" target="_blank" rel="noopener" class="pie-enlace">
+      <svg width="14" height="14" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="12" cy="12" r="12" fill="#29B6F6"/>
+        <path d="M5.5 11.5 L18.5 6.5 L15.5 17.5 L11.5 14 L8.5 16.5 L9 12.5 Z" fill="white"/>
+        <path d="M9 12.5 L11.5 14 L15.5 17.5 L12.5 11" fill="#B3E5FC"/>
+      </svg>
+      También en Telegram ↗
+    </a>
+  </footer>
+
   <script>
-    // ── Mobile viewport fix: handle keyboard open/close ──────────────────────
+    // ── Alto real de la pantalla (el teclado del celular lo achica) ─────────────
     (function() {
       function updateVH() {
         const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+        // El alto del body lo toma de esta variable (ver deltix.css)
         document.documentElement.style.setProperty('--real-vh', h + 'px');
-        document.body.style.height = h + 'px';
       }
       if (window.visualViewport) {
         window.visualViewport.addEventListener('resize', function() {
@@ -959,6 +333,119 @@
       updateVH();
     })();
 
+    // ── Guardado de preferencias (puede fallar en modo privado) ────────────────
+    function leerPreferencia(clave) {
+      try { return localStorage.getItem(clave); } catch (e) { return null; }
+    }
+    function guardarPreferencia(clave, valor) {
+      try {
+        if (valor === null) localStorage.removeItem(clave);
+        else localStorage.setItem(clave, valor);
+      } catch (e) {}
+    }
+
+    // ── Tema claro / oscuro ────────────────────────────────────────────────────
+    const COLOR_BARRA = { light: '#F6F2EA', dark: '#111B16' };
+    function temaActual() {
+      const elegido = document.documentElement.dataset.theme;
+      if (elegido) return elegido;
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    function aplicarTema() {
+      const tema = temaActual();
+      // Con un tema elegido a mano, la barra del navegador acompaña esa elección
+      if (document.documentElement.dataset.theme) {
+        document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.content = COLOR_BARRA[tema]);
+      }
+      document.getElementById('texto-tema').textContent =
+        tema === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro';
+    }
+    function alternarTema() {
+      const nuevo = temaActual() === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = nuevo;
+      guardarPreferencia('deltix_tema', nuevo);
+      aplicarTema();
+    }
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', aplicarTema);
+    aplicarTema();
+
+    // ── Menú "más" ─────────────────────────────────────────────────────────────
+    const menuMas = document.getElementById('menu-mas');
+    const botonMenuMas = document.getElementById('boton-menu-mas');
+    function alternarMenuMas() {
+      const abrir = menuMas.classList.contains('hidden');
+      menuMas.classList.toggle('hidden', !abrir);
+      botonMenuMas.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+    }
+    function cerrarMenuMas() {
+      menuMas.classList.add('hidden');
+      botonMenuMas.setAttribute('aria-expanded', 'false');
+    }
+    document.addEventListener('click', e => {
+      if (!e.target.closest('.menu-mas-contenedor')) cerrarMenuMas();
+    });
+
+    // ── Ventanas emergentes ────────────────────────────────────────────────────
+    function abrirModal(nombre) {
+      cerrarMenuMas();
+      const modal = document.getElementById('modal-' + nombre);
+      modal.classList.remove('hidden');
+      // En computadora, el cursor va directo al primer campo
+      const campo = modal.querySelector('input, textarea');
+      if (campo && !isTouchDevice()) setTimeout(() => campo.focus(), 50);
+    }
+    function cerrarModal(nombre) {
+      document.getElementById('modal-' + nombre).classList.add('hidden');
+    }
+    // Tocar el fondo oscuro cierra la ventana
+    document.querySelectorAll('.modal').forEach(modal => {
+      modal.addEventListener('click', e => { if (e.target === modal) modal.classList.add('hidden'); });
+    });
+    // Esc cierra el visor, las ventanas y el menú
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      cerrarVisor();
+      cerrarMenuMas();
+      document.querySelectorAll('.modal:not(.hidden)').forEach(m => m.classList.add('hidden'));
+    });
+
+    // ── Visor de imágenes ──────────────────────────────────────────────────────
+    const visor = document.getElementById('visor');
+    const visorArea = document.getElementById('visor-area');
+    const visorImagen = document.getElementById('visor-imagen');
+    function abrirVisor(src) {
+      visorImagen.src = src;
+      document.getElementById('visor-original').href = src;
+      visorArea.classList.remove('ampliado');
+      visor.classList.remove('hidden');
+    }
+    function cerrarVisor() {
+      visor.classList.add('hidden');
+      visorImagen.src = '';
+    }
+    visorImagen.addEventListener('click', () => visorArea.classList.toggle('ampliado'));
+    visorArea.addEventListener('click', e => { if (e.target === visorArea) cerrarVisor(); });
+
+    // Fecha y hora local del dispositivo, con su desfase horario (ej. 2026-11-29T18:44:00-03:00)
+    function fechaHoraLocal() {
+      const d = new Date();
+      const dos = n => String(Math.abs(n)).padStart(2, '0');
+      const desfase = -d.getTimezoneOffset();
+      const signo = desfase >= 0 ? '+' : '-';
+      return d.getFullYear() + '-' + dos(d.getMonth() + 1) + '-' + dos(d.getDate()) +
+        'T' + dos(d.getHours()) + ':' + dos(d.getMinutes()) + ':' + dos(d.getSeconds()) +
+        signo + dos(Math.floor(Math.abs(desfase) / 60)) + ':' + dos(Math.abs(desfase) % 60);
+    }
+    function datosDelDispositivo() {
+      let zona = '';
+      try { zona = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+      return {
+        fecha_hora: fechaHoraLocal(),
+        zona_horaria: zona,
+      };
+    }
+
+    // ── Chat ───────────────────────────────────────────────────────────────────
     const form = document.getElementById('chat-form');
     const input = document.getElementById('message-input');
     const messages = document.getElementById('chat-messages');
@@ -973,42 +460,24 @@
     const isTouchDevice = () => window.matchMedia('(pointer: coarse)').matches
                              || window.matchMedia('(max-width: 767px)').matches;
 
-    // Landing → Chat transition (desktop only)
+    // Paso de la portada al chat (solo escritorio)
     let _isLanding = window.innerWidth >= 768;
-    const _headerAvatar = document.querySelector('.header-avatar');
-    const _headerBrand  = document.querySelector('.header-brand');
-
-    // Hide header branding on desktop landing
-    if (_isLanding) {
-      if (_headerAvatar) { _headerAvatar.style.opacity = '0'; _headerAvatar.style.pointerEvents = 'none'; }
-      if (_headerBrand)  { _headerBrand.style.opacity  = '0'; _headerBrand.style.pointerEvents  = 'none'; }
-    }
+    const _header = document.querySelector('header');
+    if (_isLanding) _header.classList.add('marca-oculta');
 
     function transitionToChat() {
       if (!_isLanding) return;
       _isLanding = false;
       const layout = document.getElementById('app-layout');
       const hero = document.getElementById('landing-hero');
-      const chips = document.getElementById('landing-chips');
-      if (hero) { hero.style.transition = 'opacity 0.18s'; hero.style.opacity = '0'; }
-      if (chips) { chips.style.transition = 'opacity 0.18s'; chips.style.opacity = '0'; }
+      if (hero) hero.classList.add('desvaneciendo');
       setTimeout(() => {
         layout.classList.remove('is-landing');
         layout.classList.add('is-chat');
         input.placeholder = 'Escribí tu consulta...';
-        // Fade in header branding
-        if (_headerAvatar) { _headerAvatar.style.transition = 'opacity 0.3s ease'; _headerAvatar.style.opacity = '1'; _headerAvatar.style.pointerEvents = ''; }
-        if (_headerBrand)  { _headerBrand.style.transition  = 'opacity 0.3s ease'; _headerBrand.style.opacity  = '1'; _headerBrand.style.pointerEvents  = ''; }
-        // Fade in pinned chips at top of chat history (desktop only)
-        const pinnedChips = document.getElementById('pinned-chips');
-        if (pinnedChips && window.innerWidth >= 768) {
-          pinnedChips.style.opacity = '0';
-          pinnedChips.style.display = 'flex';
-          setTimeout(() => {
-            pinnedChips.style.transition = 'opacity 0.35s ease';
-            pinnedChips.style.opacity = '1';
-          }, 60);
-        }
+        _header.classList.add('marca-apareciendo');
+        _header.classList.remove('marca-oculta');
+        scrollBottom();
       }, 180);
     }
 
@@ -1024,13 +493,64 @@
     const scrollBottom = () => { messages.scrollTop = messages.scrollHeight; };
 
     function escHtml(t) {
-      return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
+
+    // ── Enlaces dentro de las respuestas ──
+    // Convierte en enlaces las direcciones web, los emails, las cuentas de Instagram y
+    // los teléfonos (que además llevan un atajo a WhatsApp cuando son celulares).
+    // Sin "lookbehind" en las expresiones: los iPhone con iOS viejo no lo soportan
+    // y la página entera dejaría de funcionar.
+    const RE_ENLACES = new RegExp([
+      '(https?:\\/\\/[^\\s<]*[^\\s<.,;:!?)\\]])',                                         // 1 url
+      '(\\b[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+\\b)',                                          // 2 email
+      '\\b((?:www\\.)?[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:com\\.ar|gob\\.ar|com|ar|org|net|ee|app|io)(?:\\/[^\\s<]*[^\\s<.,;:!?)\\]])?)(?![\\w@])', // 3 dominio
+      '(^|[\\s(>])@([a-z0-9._]{1,29}[a-z0-9_])',                                           // 4 prefijo, 5 @usuario
+      '(Instagram:\\s*)@?([a-z0-9._]{1,29}[a-z0-9_])',                                     // 6 etiqueta, 7 usuario
+      '((?:\\+54\\s?9?\\s?)?\\b(?:11|15)[\\s-]?\\d{4}[\\s-]?\\d{4}\\b' +                    // 8 teléfono
+        '|\\b15[\\s-]?\\d{3}[\\s-]?\\d{4}\\b' +
+        '|\\b11\\d[\\s-]\\d{3}[\\s-]\\d{4}\\b' +
+        '|\\b0800[\\s-]?\\d{3}[\\s-]?\\d{4,5}\\b)',
+    ].join('|'), 'gi');
+
+    // Teléfono → { tel, wa }. wa solo para celulares del AMBA.
+    function datosTelefono(texto) {
+      let d = texto.replace(/\D/g, '');
+      if (d.startsWith('0800')) return { tel: d, wa: null };
+      if (d.startsWith('549')) d = d.slice(3);
+      else if (d.startsWith('54')) d = d.slice(2);
+      if (d.length === 10 && d.startsWith('15')) d = '11' + d.slice(2);   // 15-XXXX-XXXX → 11 XXXX-XXXX
+      if (d.length === 10 && d.startsWith('11')) {
+        const esCelular = d[2] !== '4';   // en el AMBA los fijos empiezan con 4
+        return esCelular ? { tel: '+549' + d, wa: '549' + d } : { tel: '+54' + d, wa: null };
+      }
+      return { tel: d, wa: null };
+    }
+
+    function enlazar(texto) {
+      return texto.replace(RE_ENLACES, (m, url, email, dominio, pre, usuario, etiqueta, usuario2, tel) => {
+        const ext = 'target="_blank" rel="noopener"';
+        if (url) return `<a href="${url}" ${ext}>${url}</a>`;
+        if (email) return `<a href="mailto:${email}">${email}</a>`;
+        if (dominio) return `<a href="https://${dominio}" ${ext}>${dominio}</a>`;
+        if (usuario) return `${pre}<a href="https://instagram.com/${usuario}" ${ext}>@${usuario}</a>`;
+        if (usuario2) return `${etiqueta}<a href="https://instagram.com/${usuario2}" ${ext}>@${usuario2}</a>`;
+        if (tel) {
+          const t = datosTelefono(tel);
+          const wa = t.wa ? ` <a class="enlace-wa" href="https://wa.me/${t.wa}" ${ext}>WhatsApp</a>` : '';
+          return `<a href="tel:${t.tel}">${tel}</a>${wa}`;
+        }
+        return m;
+      });
+    }
+
     function fmt(text) {
-      return escHtml(text)
+      const html = escHtml(text)
         .replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>')
         .replace(/\*(.*?)\*/g,'<em>$1</em>')
         .replace(/\n/g,'<br>');
+      // Los enlaces se buscan solo en el texto, nunca dentro de las etiquetas
+      return html.split(/(<[^>]+>)/).map(parte => parte.startsWith('<') ? parte : enlazar(parte)).join('');
     }
 
     function clearQuickReplies() {
@@ -1064,8 +584,8 @@
         // Cache-busting para imágenes dinámicas (se actualizan en el servidor)
         const isDynamic = src.includes('marea') || src.includes('windguru');
         const imgSrc = isDynamic ? src + '?v=' + Date.now() : src;
-        img.src = imgSrc; img.alt = ''; img.className = 'chat-image';
-        img.onclick = () => window.open(imgSrc, '_blank');
+        img.src = imgSrc; img.alt = 'Imagen enviada por Deltix'; img.className = 'chat-image';
+        img.onclick = () => abrirVisor(imgSrc);
         // La imagen no tiene alto hasta que carga: si no re-scrolleamos, queda fuera de vista.
         img.onload = () => scrollBottom();
         col.appendChild(img);
@@ -1081,12 +601,10 @@
       row.appendChild(col);
       messages.appendChild(row);
 
-      // Quick reply buttons — aparecen debajo del mensaje del bot
+      // Respuestas rápidas debajo del mensaje del bot
       if (quickReplies.length > 0) {
         const qrRow = document.createElement('div');
         qrRow.className = 'quick-replies';
-        // Indentamos al mismo nivel que el bubble (dejando espacio del avatar)
-        qrRow.style.paddingLeft = '40px';
         quickReplies.forEach(label => {
           const btn = document.createElement('button');
           const isSuggest = label.includes('Suger');
@@ -1098,7 +616,6 @@
         messages.appendChild(qrRow);
       }
 
-      // Nota de comunidad (texto pequeño debajo de chips)
       if (note) {
         const noteEl = document.createElement('p');
         noteEl.className = 'chat-note';
@@ -1116,6 +633,7 @@
       av.src = BOT_AVATAR; av.alt = ''; av.className = 'bot-avatar';
       const bub = document.createElement('div');
       bub.className = 'typing-bubble';
+      bub.setAttribute('aria-label', 'Deltix está escribiendo');
       bub.innerHTML = '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
       row.appendChild(av); row.appendChild(bub);
       messages.appendChild(row);
@@ -1136,7 +654,7 @@
         const res = await fetch('/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: text })
+          body: JSON.stringify({ message: text, dispositivo: datosDelDispositivo() })
         });
         const data = await res.json();
         removeTyping();
@@ -1154,17 +672,17 @@
     function sendQuick(text) {
       if (text.includes('Sumá tu emprendimiento')) {
         clearQuickReplies();
-        document.getElementById('modal-join').classList.remove('hidden');
+        abrirModal('join');
         return;
       }
       if (text.includes('Cambiar o dar de baja')) {
         clearQuickReplies();
-        document.getElementById('modal-data-request').classList.remove('hidden');
+        abrirModal('data-request');
         return;
       }
       if (text.includes('Suger')) {
         clearQuickReplies();
-        document.getElementById('modal-sugerencia').classList.remove('hidden');
+        abrirModal('sugerencia');
         return;
       }
       input.value = text;
@@ -1173,81 +691,7 @@
       submit();
     }
 
-    function toggleSection(id) {
-      const body = document.getElementById('body-' + id);
-      const chevron = document.getElementById('chevron-' + id);
-      const label = document.getElementById('label-' + id);
-      const isOpen = body.classList.contains('open');
-      body.classList.toggle('open', !isOpen);
-      chevron.classList.toggle('open', !isOpen);
-      label.classList.toggle('open', !isOpen);
-    }
-  </script>
-
-  <!-- Footer — PyMeTech + contacto (desktop only) + Telegram (siempre) -->
-  <div id="footer-contacto" style="
-    background: rgba(3,12,3,0.9);
-    border-top: 1px solid rgba(0,255,65,0.06);
-    padding: 6px 12px;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 16px;
-    flex-shrink: 0;
-  ">
-    <!-- Oculto en mobile via .footer-desktop-only -->
-    <div class="footer-desktop-only" style="display: flex; align-items: center; gap: 16px;">
-      <a href="https://pymetech.com.ar" target="_blank" rel="noopener" style="
-        display: flex; align-items: center; gap: 5px;
-        font-size: 11px; color: rgba(190,150,255,0.55);
-        text-decoration: none; font-family: 'JetBrains Mono', monospace;
-        background: rgba(100,60,200,0.13);
-        border: 1px solid rgba(140,90,255,0.15);
-        border-radius: 4px;
-        padding: 2px 7px;
-      " onmouseover="this.style.color='rgba(200,170,255,0.85)'"
-         onmouseout="this.style.color='rgba(190,150,255,0.55)'">
-        <svg width="13" height="13" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <linearGradient id="pmg" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#7C3AED"/>
-              <stop offset="100%" stop-color="#3B82F6"/>
-            </linearGradient>
-          </defs>
-          <rect width="32" height="32" rx="8" fill="url(#pmg)"/>
-          <path d="M9 16 L14 21 L23 11" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-        </svg>
-        Contactanos · bots a medida ↗
-      </a>
-      <span style="color: rgba(0,255,65,0.15); font-size: 11px;">|</span>
-      <a href="mailto:marajadesantelmo@gmail.com" style="
-        font-size: 11px; color: rgba(0,255,65,0.3);
-        text-decoration: none; font-family: 'JetBrains Mono', monospace;
-      " onmouseover="this.style.color='rgba(0,255,65,0.6)'"
-         onmouseout="this.style.color='rgba(0,255,65,0.3)'">
-        ✉️ Contactar al equipo Deltix ↗
-      </a>
-      <span style="color: rgba(0,255,65,0.15); font-size: 11px;">|</span>
-    </div>
-    <!-- Telegram: siempre visible -->
-    <a href="https://t.me/deltix_del_humedal_bot" target="_blank" rel="noopener" style="
-      display: flex; align-items: center; gap: 5px;
-      font-size: 11px; color: rgba(0,255,65,0.3);
-      text-decoration: none; font-family: 'JetBrains Mono', monospace;
-    " onmouseover="this.style.color='rgba(0,255,65,0.6)'"
-       onmouseout="this.style.color='rgba(0,255,65,0.3)'">
-      <svg width="13" height="13" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="12" cy="12" r="12" fill="#29B6F6"/>
-        <path d="M5.5 11.5 L18.5 6.5 L15.5 17.5 L11.5 14 L8.5 16.5 L9 12.5 Z" fill="white"/>
-        <path d="M9 12.5 L11.5 14 L15.5 17.5 L12.5 11" fill="#B3E5FC"/>
-      </svg>
-      Chatear en Telegram ↗
-    </a>
-  </div>
-  <style>
-    .hidden { display: none !important; }
-  </style>
-  <script>
+    // ── Formularios ────────────────────────────────────────────────────────────
     async function submitJoin() {
       const nombre      = document.getElementById('join-nombre').value.trim();
       const tipo        = document.getElementById('join-tipo').value.trim();
@@ -1267,7 +711,7 @@
         if (data.ok) {
           feedback.textContent = '✓ ¡Gracias! Te contactamos pronto.';
           ['join-nombre','join-tipo','join-descripcion','join-instagram','join-contacto'].forEach(id => document.getElementById(id).value = '');
-          setTimeout(() => { document.getElementById('modal-join').classList.add('hidden'); feedback.textContent = ''; }, 2500);
+          setTimeout(() => { cerrarModal('join'); feedback.textContent = ''; }, 2500);
         } else { feedback.textContent = 'Error al enviar. Intentá de nuevo.'; }
       } catch { feedback.textContent = 'Error de conexión. Intentá de nuevo.'; }
     }
@@ -1289,17 +733,17 @@
           feedback.textContent = '✓ Solicitud recibida. Te contactamos pronto.';
           document.getElementById('dr-nombre').value = '';
           document.getElementById('dr-solicitud').value = '';
-          setTimeout(() => { document.getElementById('modal-data-request').classList.add('hidden'); feedback.textContent = ''; }, 2500);
+          setTimeout(() => { cerrarModal('data-request'); feedback.textContent = ''; }, 2500);
         } else { feedback.textContent = 'Error al enviar. Intentá de nuevo.'; }
       } catch { feedback.textContent = 'Error de conexión. Intentá de nuevo.'; }
     }
 
     async function submitSugerencia() {
-      const input = document.getElementById('sugerencia-input');
+      const campo = document.getElementById('sugerencia-input');
       const feedback = document.getElementById('sugerencia-feedback');
       const nombre = document.getElementById('sugerencia-nombre').value.trim();
       const contacto = document.getElementById('sugerencia-contacto').value.trim();
-      const text = input.value.trim();
+      const text = campo.value.trim();
       if (!text) { feedback.textContent = 'Escribí algo antes de enviar.'; return; }
       feedback.textContent = 'Enviando...';
       try {
@@ -1311,13 +755,10 @@
         const data = await res.json();
         if (data.ok) {
           feedback.textContent = '✓ ¡Gracias! Tu sugerencia fue enviada.';
-          input.value = '';
+          campo.value = '';
           document.getElementById('sugerencia-nombre').value = '';
           document.getElementById('sugerencia-contacto').value = '';
-          setTimeout(() => {
-            document.getElementById('modal-sugerencia').classList.add('hidden');
-            feedback.textContent = '';
-          }, 2000);
+          setTimeout(() => { cerrarModal('sugerencia'); feedback.textContent = ''; }, 2000);
         } else {
           feedback.textContent = 'Error al enviar. Intentá de nuevo.';
         }
