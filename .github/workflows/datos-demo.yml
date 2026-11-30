@@ -1,0 +1,65 @@
+# Actualiza mareas, Windgurú, Hidrografía y clima para la demo de Render.
+#
+# Corre cada hora, genera los archivos con scripts/actualizar_datos.py y los publica
+# en el release "datos" de este repo (se reemplazan en cada corrida, no se acumulan).
+# La app de la demo los descarga desde ahí (ver datos_remotos.py y render.yaml).
+#
+# Necesita el secreto OPENWEATHER_KEY (Settings → Secrets and variables → Actions).
+# Se puede correr a mano desde la pestaña Actions → "Datos de la demo" → Run workflow.
+
+name: Datos de la demo
+
+on:
+  schedule:
+    - cron: "7 * * * *"   # minuto 7 de cada hora (UTC); GitHub puede demorarlo unos minutos
+  workflow_dispatch:
+
+permissions:
+  contents: write   # para publicar los archivos en el release
+
+concurrency:
+  group: datos-demo
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: pip install requests beautifulsoup4 selenium
+
+      # Si falla una fuente igual se publican las demás; al final la corrida queda en rojo
+      - name: Descargar datos
+        id: descarga
+        continue-on-error: true
+        env:
+          OPENWEATHER_KEY: ${{ secrets.OPENWEATHER_KEY }}
+        run: python scripts/actualizar_datos.py datos
+
+      - name: Publicar en el release "datos"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view datos >/dev/null 2>&1 || gh release create datos \
+            --prerelease --title "Datos de la demo" \
+            --notes "Mareas, Windgurú, Hidrografía y clima. Se actualizan solos cada hora."
+          archivos=""
+          for f in marea.png windguru.png table_data.txt validity.txt \
+                   weather_data.json current_weather.json forecast_data.json; do
+            [ -f "datos/$f" ] && archivos="$archivos datos/$f"
+          done
+          if [ -z "$archivos" ]; then echo "No hay nada para publicar"; exit 1; fi
+          gh release upload datos $archivos --clobber
+
+      - name: Avisar si alguna fuente falló
+        if: steps.descarga.outcome == 'failure'
+        run: |
+          echo "Alguna fuente no se pudo actualizar: mirá el paso 'Descargar datos'."
+          exit 1

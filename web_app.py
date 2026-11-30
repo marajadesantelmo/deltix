@@ -33,6 +33,15 @@ except ImportError:
 app = Flask(__name__)
 app.secret_key = telegram_token[:32]
 
+# Detrás de un proxy (Render, por ejemplo) todas las consultas llegan con la IP del
+# proxy y el límite de consultas al LLM, que es por IP, quedaría compartido entre
+# todas las personas. Con DETRAS_DE_PROXY=1 se toma la IP real del encabezado
+# X-Forwarded-For que agrega el proxy. No activarlo sin proxy: cualquiera podría
+# inventarse una IP en ese encabezado.
+if os.getenv('DETRAS_DE_PROXY') == '1':
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
 # La cookie de sesion duraba lo que la ventana del navegador: de 122 sesiones de un
 # mes, 3 llegaban al dia siguiente. Eso dejaba sin memoria al que consulta todos los
 # dias (no habia donde guardarle la ultima consulta) y hacia que cada visita contara
@@ -80,8 +89,17 @@ def _llm_rate_ok(ip, per_minute=3, per_hour=10, per_day=15):
     _llm_hits[ip].append(now)
     return True
 
-openai_client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=openrouter_key)
+# Servicio de IA. Por defecto OpenRouter + DeepSeek, como siempre; cualquier servicio
+# compatible con la API de OpenAI (Groq, Gemini…) se configura con estas variables.
+LLM_BASE_URL = os.getenv('LLM_BASE_URL', 'https://openrouter.ai/api/v1')
+LLM_MODEL = os.getenv('LLM_MODEL', 'deepseek/deepseek-chat')
+openai_client = OpenAI(base_url=LLM_BASE_URL, api_key=os.getenv('LLM_API_KEY') or openrouter_key)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# Mareas, Windgurú, Hidrografía y clima publicados en otro lado (ver datos_remotos.py).
+# Sin la variable DATOS_REMOTOS_URL no hace nada.
+import datos_remotos
+datos_remotos.iniciar(BASE_DIR)
 
 WEB_LOG_PATH = os.path.join(BASE_DIR, "web_interactions.csv")
 WEB_LOG_HEADERS = ["timestamp", "session_id", "user_message", "bot_reply", "response_type", "images", "quick_replies"]
@@ -1528,7 +1546,7 @@ def chat():
 
     try:
         response = openai_client.chat.completions.create(
-            model="deepseek/deepseek-chat",
+            model=LLM_MODEL,
             messages=messages,
             max_tokens=600
         )

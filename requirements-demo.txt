@@ -1,0 +1,7 @@
+# Dependencias de la web (web_app.py) para la demo en Render.
+# requirements.txt tiene además las del bot de Telegram y el scraping con Selenium.
+flask
+flask-limiter
+openai
+requests
+gunicorn

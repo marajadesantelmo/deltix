@@ -1,0 +1,37 @@
+# Demo de la web de Deltix en Render (plan gratis).
+#
+# Diferencias con producción:
+#  - El bot de IA usa Groq (o el servicio que se configure en LLM_*).
+#  - Mareas, Windgurú, Hidrografía y clima vienen del release "datos" del repo,
+#    que actualiza cada hora .github/workflows/datos-demo.yml.
+#  - Los registros (consultas, sugerencias, emprendimientos) quedan en el disco de
+#    Render, que se borra con cada despliegue o reinicio. No se mandan emails.
+#
+# Las variables marcadas "sync: false" se cargan a mano en el panel de Render.
+
+services:
+  - type: web
+    name: deltix-demo
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-demo.txt
+    # Un solo proceso: el límite de consultas al LLM y la actualización de datos
+    # viven en memoria y tienen que ser compartidos.
+    startCommand: gunicorn web_app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: LLM_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_MODEL
+        value: llama-3.3-70b-versatile
+      - key: LLM_API_KEY          # clave de Groq
+        sync: false
+      - key: DATOS_REMOTOS_URL    # https://github.com/<usuario>/<repo>/releases/download/datos
+        sync: false
+      - key: DETRAS_DE_PROXY
+        value: "1"
+      # web_app.py usa esta variable como clave secreta de la sesión
+      - key: TELEGRAM_TOKEN
+        generateValue: true
