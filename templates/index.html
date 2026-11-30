@@ -278,7 +278,7 @@
           <button class="chip" onclick="sendQuick('clima')">🌤️ Clima</button>
           <button class="chip" onclick="sendQuick('windguru')">💨 Windgurú</button>
           <button class="chip" onclick="sendQuick('almaceneras')">🛒 Almaceneras</button>
-          <button class="chip" onclick="sendQuick('agenda del rio')" aria-label="Agenda del Río">🌿 Agenda<span class="solo-escritorio"> del Río</span></button>
+          <button class="chip" onclick="sendQuick('agenda del rio')">🌿 Agenda del Río</button>
           <button class="chip" onclick="sendQuick('memes')">😄 Memes</button>
         </nav>
         <form class="input-form" id="chat-form">
@@ -489,6 +489,33 @@
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
     });
     form.addEventListener('submit', e => { e.preventDefault(); submit(); });
+
+    // ── Panel de botones: se esconde mientras el teclado del celular está abierto ──
+    // El teclado no avisa cuando se abre: se deduce porque el cuadro de texto tiene el
+    // foco y la parte visible de la pantalla se achicó. Mirar solo el foco no alcanza:
+    // en Android, el botón "atrás" cierra el teclado sin sacarle el foco al cuadro.
+    {
+      const vv = window.visualViewport;
+      const altoVisible = () => vv ? vv.height : window.innerHeight;
+      let altoSinTeclado = altoVisible();
+      let anchoPantalla = window.innerWidth;
+      const actualizarPanel = () => {
+        const alto = altoVisible();
+        // Al girar el celular cambia el ancho: se toma de nuevo la medida sin teclado
+        if (window.innerWidth !== anchoPantalla) { anchoPantalla = window.innerWidth; altoSinTeclado = alto; }
+        const enfocado = document.activeElement === input;
+        if (!enfocado) altoSinTeclado = Math.max(altoSinTeclado, alto);
+        const abierto = enfocado && isTouchDevice() && (!vv || alto < altoSinTeclado - 120);
+        if (document.body.classList.contains('teclado-abierto') !== abierto) {
+          document.body.classList.toggle('teclado-abierto', abierto);
+          scrollBottom();   // el chat cambia de alto: que se siga viendo el último mensaje
+        }
+      };
+      input.addEventListener('focus', actualizarPanel);
+      input.addEventListener('blur', actualizarPanel);
+      if (vv) vv.addEventListener('resize', actualizarPanel);
+      window.addEventListener('resize', actualizarPanel);
+    }
 
     const scrollBottom = () => { messages.scrollTop = messages.scrollHeight; };
 
