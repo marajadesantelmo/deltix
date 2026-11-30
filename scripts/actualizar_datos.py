@@ -78,6 +78,10 @@ def windguru(carpeta):
     for arg in ("--no-sandbox", "--headless=new", "--disable-gpu",
                 "--disable-dev-shm-usage", "--window-size=800,600", "--lang=es"):
         opciones.add_argument(arg)
+    # Windgurú elige el idioma por el navegador y muestra las horas en la zona horaria
+    # de la máquina: en un servidor saldría en inglés y en UTC. La zona se fija con la
+    # variable TZ (ver datos-demo.yml); el idioma, con esta preferencia.
+    opciones.add_experimental_option("prefs", {"intl.accept_languages": "es-AR,es"})
     driver = webdriver.Chrome(options=opciones)
     try:
         driver.get(URL_WINDGURU)

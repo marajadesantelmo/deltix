@@ -41,6 +41,7 @@ jobs:
         continue-on-error: true
         env:
           OPENWEATHER_KEY: ${{ secrets.OPENWEATHER_KEY }}
+          TZ: America/Argentina/Buenos_Aires   # horas de Windgurú en hora argentina
         run: python scripts/actualizar_datos.py datos
 
       - name: Publicar en el release "datos"

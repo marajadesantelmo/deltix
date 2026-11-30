@@ -75,6 +75,8 @@ def iniciar(base_dir):
     if not URL_BASE or _iniciado:
         return
     _iniciado = True
+    print(f"[datos_remotos] mareas, Windgurú y clima desde {URL_BASE} "
+          f"(cada {INTERVALO_SEGUNDOS // 60} min)", flush=True)
     sincronizar(base_dir)
 
     def _bucle():

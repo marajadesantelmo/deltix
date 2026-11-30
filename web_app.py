@@ -7,6 +7,7 @@ import uuid
 import random
 import smtplib
 import time
+import secrets
 from collections import defaultdict
 from email.message import EmailMessage
 from datetime import datetime, timedelta
@@ -27,11 +28,19 @@ try:
     from tokens import openrouter_key, telegram_token, gmail_token
 except ImportError:
     openrouter_key = os.getenv('OPENROUTER_API_KEY')
-    telegram_token = os.getenv('TELEGRAM_TOKEN', 'fallback-secret')
+    telegram_token = os.getenv('TELEGRAM_TOKEN', '')
     gmail_token = os.getenv('GMAIL_TOKEN', '')
 
 app = Flask(__name__)
-app.secret_key = telegram_token[:32]
+# Clave que firma la cookie de sesión. Antes, sin tokens.py ni TELEGRAM_TOKEN, quedaba
+# el texto fijo 'fallback-secret' y cualquiera podía falsificar una sesión.
+# Orden: SECRET_KEY → token de Telegram (lo que usa producción con tokens.py, así las
+# sesiones abiertas siguen valiendo) → una clave al azar, que cambia en cada reinicio.
+app.secret_key = os.getenv('SECRET_KEY') or telegram_token[:32]
+if not app.secret_key:
+    app.secret_key = secrets.token_hex(32)
+    print("[deltix] Sin SECRET_KEY ni TELEGRAM_TOKEN: clave de sesión al azar "
+          "(las sesiones se pierden al reiniciar).", flush=True)
 
 # Detrás de un proxy (Render, por ejemplo) todas las consultas llegan con la IP del
 # proxy y el límite de consultas al LLM, que es por IP, quedaría compartido entre
@@ -93,7 +102,16 @@ def _llm_rate_ok(ip, per_minute=3, per_hour=10, per_day=15):
 # compatible con la API de OpenAI (Groq, Gemini…) se configura con estas variables.
 LLM_BASE_URL = os.getenv('LLM_BASE_URL', 'https://openrouter.ai/api/v1')
 LLM_MODEL = os.getenv('LLM_MODEL', 'deepseek/deepseek-chat')
+# Para modelos que razonan antes de responder (gpt-oss en Groq, por ejemplo): el
+# razonamiento cuenta dentro de max_tokens, así que con esfuerzo alto la respuesta
+# puede quedar vacía. Valores: low, medium, high. Sin la variable no se manda nada.
+LLM_REASONING_EFFORT = os.getenv('LLM_REASONING_EFFORT')
+_LLM_EXTRA = {"reasoning_effort": LLM_REASONING_EFFORT} if LLM_REASONING_EFFORT else None
 openai_client = OpenAI(base_url=LLM_BASE_URL, api_key=os.getenv('LLM_API_KEY') or openrouter_key)
+# Queda en el log al arrancar: si el servicio da de baja el modelo (le pasó a Groq con
+# llama-3.3-70b-versatile), el error "LLM error" de más abajo se entiende enseguida.
+print(f"[deltix] IA: {LLM_BASE_URL} · modelo {LLM_MODEL}"
+      + (f" · razonamiento {LLM_REASONING_EFFORT}" if LLM_REASONING_EFFORT else ""), flush=True)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # Mareas, Windgurú, Hidrografía y clima publicados en otro lado (ver datos_remotos.py).
@@ -1548,7 +1566,8 @@ def chat():
         response = openai_client.chat.completions.create(
             model=LLM_MODEL,
             messages=messages,
-            max_tokens=600
+            max_tokens=600,
+            extra_body=_LLM_EXTRA
         )
         reply = response.choices[0].message.content
         _history_add(user_message, reply)
@@ -1589,22 +1608,39 @@ def _save_suggestion(text, nombre='', contacto=''):
             writer.writerow(["timestamp", "suggestion", "nombre", "contacto"])
         writer.writerow([ahora().isoformat(), text, nombre, contacto])
 
-def _send_suggestion_email(text, nombre='', contacto=''):
+# Avisos por mail de los formularios. MAIL_CUENTA es la cuenta de Gmail que envía
+# (Gmail exige que el remitente sea la misma cuenta que inicia sesión) y MAIL_DESTINO
+# quien los recibe. Por defecto, los dos son la cuenta de siempre.
+MAIL_CUENTA = os.getenv('MAIL_CUENTA', 'marajadesantelmo@gmail.com')
+MAIL_DESTINO = os.getenv('MAIL_DESTINO', MAIL_CUENTA)
+
+
+def _enviar_mail(asunto, cuerpo):
+    """Manda un aviso a MAIL_DESTINO. Sin la clave de Gmail no intenta conectarse:
+    antes lo intentaba igual y cada formulario tardaba un par de segundos en fallar."""
+    if not gmail_token:
+        print(f"[mail] Sin GMAIL_TOKEN, no se envía: {asunto}", flush=True)
+        return False
     msg = EmailMessage()
-    msg['From'] = "marajadesantelmo@gmail.com"
-    msg['To'] = "marajadesantelmo@gmail.com"
-    msg['Subject'] = "💡 Nueva sugerencia en deltix.com.ar"
+    msg['From'] = MAIL_CUENTA
+    msg['To'] = MAIL_DESTINO
+    msg['Subject'] = asunto
+    msg.set_content(cuerpo)
+    with smtplib.SMTP("smtp.gmail.com", 587, timeout=20) as server:
+        server.starttls()
+        server.login(MAIL_CUENTA, gmail_token)
+        server.send_message(msg)
+    return True
+
+
+def _send_suggestion_email(text, nombre='', contacto=''):
     extra = ""
     if nombre:
         extra += f"\nNombre: {nombre}"
     if contacto:
         extra += f"\nContacto: {contacto}"
-    msg.set_content(f"Un usuario envió la siguiente sugerencia desde la web:\n\n{text}{extra}")
-    server = smtplib.SMTP("smtp.gmail.com", 587)
-    server.starttls()
-    server.login("marajadesantelmo@gmail.com", gmail_token)
-    server.send_message(msg)
-    server.quit()
+    _enviar_mail("💡 Nueva sugerencia en deltix.com.ar",
+                 f"Un usuario envió la siguiente sugerencia desde la web:\n\n{text}{extra}")
 
 
 @app.route('/join', methods=['POST'])
@@ -1635,16 +1671,7 @@ def join():
                 f"Tipo: {tipo}\n"
                 f"Instagram: {instagram}\n"
                 f"Contacto: {contacto}")
-        msg = EmailMessage()
-        msg['From'] = "marajadesantelmo@gmail.com"
-        msg['To'] = "marajadesantelmo@gmail.com"
-        msg['Subject'] = f"🌿 Nuevo emprendimiento: {nombre}"
-        msg.set_content(body)
-        server = smtplib.SMTP("smtp.gmail.com", 587)
-        server.starttls()
-        server.login("marajadesantelmo@gmail.com", gmail_token)
-        server.send_message(msg)
-        server.quit()
+        _enviar_mail(f"🌿 Nuevo emprendimiento: {nombre}", body)
     except Exception as e:
         print(f"Email join error: {e}")
 
@@ -1673,16 +1700,7 @@ def data_request():
         body = (f"Solicitud de baja o cambio de datos en deltix.com.ar:\n\n"
                 f"Nombre del emprendimiento: {nombre}\n"
                 f"Solicitud: {solicitud}")
-        msg = EmailMessage()
-        msg['From'] = "marajadesantelmo@gmail.com"
-        msg['To'] = "marajadesantelmo@gmail.com"
-        msg['Subject'] = f"✏️ Solicitud de datos: {nombre}"
-        msg.set_content(body)
-        server = smtplib.SMTP("smtp.gmail.com", 587)
-        server.starttls()
-        server.login("marajadesantelmo@gmail.com", gmail_token)
-        server.send_message(msg)
-        server.quit()
+        _enviar_mail(f"✏️ Solicitud de datos: {nombre}", body)
     except Exception as e:
         print(f"Email data-request error: {e}")
 

@@ -24,14 +24,20 @@ services:
         value: "3.12.8"
       - key: LLM_BASE_URL
         value: https://api.groq.com/openai/v1
+      # llama-3.3-70b-versatile se dio de baja en Groq el 16/08/2026
       - key: LLM_MODEL
-        value: llama-3.3-70b-versatile
+        value: openai/gpt-oss-120b
+      - key: LLM_REASONING_EFFORT
+        value: low
       - key: LLM_API_KEY          # clave de Groq
         sync: false
       - key: DATOS_REMOTOS_URL    # https://github.com/<usuario>/<repo>/releases/download/datos
         sync: false
       - key: DETRAS_DE_PROXY
         value: "1"
-      # web_app.py usa esta variable como clave secreta de la sesión
-      - key: TELEGRAM_TOKEN
+      # Clave que firma la cookie de sesión
+      - key: SECRET_KEY
         generateValue: true
+      # Sin GMAIL_TOKEN los formularios se guardan pero no mandan mails. Para recibirlos:
+      # MAIL_CUENTA (Gmail que envía), GMAIL_TOKEN (su contraseña de aplicación) y
+      # MAIL_DESTINO (quién recibe), cargadas a mano en el panel de Render.
