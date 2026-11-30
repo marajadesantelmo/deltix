@@ -12,6 +12,11 @@
 services:
   - type: web
     name: deltix-demo
+    # Rama que se despliega. Sin esto el servicio seguía la rama con la que se creó
+    # el Blueprint (mejoras), y cada sincronización del Blueprint pisaba el cambio de
+    # rama hecho en el panel. Ojo: el Blueprint lee este archivo desde mejoras, así
+    # que un cambio en render.yaml tiene que llegar a las dos ramas.
+    branch: dev
     runtime: python
     plan: free
     buildCommand: pip install -r requirements-demo.txt
