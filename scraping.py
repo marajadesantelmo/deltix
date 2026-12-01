@@ -60,118 +60,167 @@ except Exception as e:
     log(f"ERROR WindGurú: {e}\n{traceback.format_exc()}")
     driver = None
 
-# ── 3. Hidrografía Naval (Selenium, reutiliza driver si sigue abierto) ────────
+# ── 3. Hidrografía Naval ─────────────────────────────────────────────────────
+# La pagina dejo de traer la tabla en el HTML. Ahora /oceanografia/pronostico.asp
+# es un cliente JavaScript que le pide los datos a la API publica del SHN y arma
+# la tabla en el navegador: el HTML que baja no tiene NI UN <table>. Por eso
+# soup.find("table") no encontraba nada y el scraper venia fallando.
+#
+# Se intenta primero la API, que es de donde sale el dato y no necesita
+# navegador ni esperar a que renderice. Si no contesta, se cae al camino viejo:
+# dejar que Selenium ejecute el JS y parsear la tabla que quedo armada. Las
+# columnas que arma el JS son LUGAR / ESTADO / HORA / ALTURA / FECHA, o sea la
+# misma forma que ya esperaba el parser, con el nombre del puerto solo en su
+# primera fila.
 
-try:
-    if driver is None:
-        log("Selenium no disponible, saltando Hidrografía.")
-        raise RuntimeError("driver no inicializado")
+API_MAREAS = "https://api.shn.gob.ar/pronostico-mareologico/ultimo"
+PUERTO_BUSCADO = "SAN FERNANDO"
 
+
+def _hora_iso(iso):
+    """'2026-10-20T07:00:00-03:00' -> '07:00'"""
+    return iso[11:16]
+
+
+def _fecha_iso(iso):
+    """'2026-10-20T07:00:00-03:00' -> '20/10/2026'"""
+    anio, mes, dia = iso[:10].split("-")
+    return f"{dia}/{mes}/{anio}"
+
+
+def _mareas_desde_api():
+    """(filas, validez) desde la API del SHN. Cada fila es
+    [extremo, hora, altura, fecha]. Levanta excepcion si no sirve."""
+    import json
+
+    req = urllib.request.Request(API_MAREAS, headers={
+        "Accept": "application/json",
+        # Identificarse, no disfrazarse: muchos servidores rechazan el
+        # User-Agent por defecto de urllib.
+        "User-Agent": "DeltixBot/1.0 (bot comunitario del Delta del Parana)",
+    })
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        datos = json.loads(resp.read().decode("utf-8"))
+
+    filas = []
+    for zona in datos.get("zonas", []):
+        for puerto in zona.get("puertos", []):
+            if PUERTO_BUSCADO in (puerto.get("puerto") or "").upper():
+                for v in puerto.get("valores", []):
+                    filas.append([
+                        str(v.get("extremo", "")).strip(),
+                        str(v.get("hora", "")).strip(),
+                        str(v.get("altura", "")).strip(),
+                        str(v.get("fecha", "")).strip(),
+                    ])
+
+    validez = ""
+    desde, hasta = datos.get("desde"), datos.get("hasta")
+    if desde and hasta:
+        # Mismo texto que mostraba la pagina.
+        validez = (f"VALIDO DESDE LAS {_hora_iso(desde)} Hs DE {_fecha_iso(desde)} "
+                   f"HASTA LAS {_hora_iso(hasta)} Hs DE {_fecha_iso(hasta)}")
+    return filas, validez
+
+
+def _tabla_de_mareas(soup):
+    """La tabla del pronostico entre todas las de la pagina, o None.
+
+    Antes se tomaba soup.find("table"), o sea la primera del documento:
+    cualquier tabla de layout o de menu se llevaba puesto el scraper."""
+    def _califica(tabla):
+        txt = tabla.get_text(" ", strip=True).upper()
+        return ("PLEAMAR" in txt or "BAJAMAR" in txt) and PUERTO_BUSCADO in txt
+
+    candidatas = [t for t in soup.find_all("table") if _califica(t)]
+    # La mas interna: una tabla de layout que envuelva a la buena tambien
+    # contiene el texto, y si no nos llevariamos el envoltorio.
+    for t in candidatas:
+        if not any(o is not t and o in t.find_all("table") for o in candidatas):
+            return t
+    return None
+
+
+def _mareas_desde_dom(driver):
+    """(filas, validez) renderizando la pagina con Selenium. Respaldo para
+    cuando la API no contesta."""
     from bs4 import BeautifulSoup
 
-    log("Scrapeando Hidrografía Naval...")
     driver.get("https://www.hidro.gov.ar/oceanografia/pronostico.asp")
-    time.sleep(10)
-    html = driver.page_source
-    soup = BeautifulSoup(html, "html.parser")
-
-    # Antes se tomaba soup.find("table"), o sea la PRIMERA tabla del documento.
-    # En una pagina ASP vieja como esta, cualquier tabla de layout o de menu que
-    # agreguen arriba se lleva puesto el scraper sin que nadie se entere. Ahora
-    # se busca, entre todas, la que de verdad tiene el pronostico.
-    def _es_tabla_de_mareas(tabla):
-        txt = tabla.get_text(" ", strip=True).upper()
-        return ("PLEAMAR" in txt or "BAJAMAR" in txt) and "SAN FERNANDO" in txt
-
-    _candidatas = [t for t in soup.find_all("table") if _es_tabla_de_mareas(t)]
-    # Quedarse con la mas interna: una tabla de layout que envuelva a la buena
-    # tambien contiene el texto, y si no nos llevariamos el envoltorio.
-    table = None
-    for _t in _candidatas:
-        if not any(_o is not _t and _o in _t.find_all("table") for _o in _candidatas):
-            table = _t
+    # El JS pide la API y recien ahi arma la tabla: se espera a que aparezca en
+    # vez de dormir un rato fijo y cruzar los dedos.
+    tabla = None
+    soup = None
+    for _ in range(20):
+        time.sleep(1)
+        soup = BeautifulSoup(driver.page_source, "html.parser")
+        tabla = _tabla_de_mareas(soup)
+        if tabla is not None:
             break
+    if tabla is None:
+        raise RuntimeError(
+            f"la pagina no mostro la tabla despues de 20s "
+            f"({len(soup.find_all('table')) if soup else 0} tablas en el DOM)")
 
-    raw_table_data = []
-    if table:
-        for row in table.find_all("tr"):
-            # th como respaldo: si la fila del puerto pasa a ser encabezado, con
-            # td sola quedaba vacia y la fila se perdia. Con td presente, igual
-            # que antes.
-            celdas = row.find_all("td") or row.find_all("th")
-            cols = [ele.get_text(" ", strip=True) for ele in celdas]
-            raw_table_data.append(cols)
+    filas = []
+    mirando = False
+    for row in tabla.find_all("tr"):
+        # th de respaldo por si la fila del puerto es encabezado.
+        celdas = row.find_all("td") or row.find_all("th")
+        cols = [c.get_text(" ", strip=True) for c in celdas]
+        if len(cols) >= 5:
+            # LUGAR / ESTADO / HORA / ALTURA / FECHA. El nombre del puerto va
+            # solo en la primera fila de cada puerto, asi que se arrastra hasta
+            # que aparezca otro.
+            if cols[0]:
+                mirando = PUERTO_BUSCADO in cols[0].upper()
+            if mirando:
+                filas.append(cols[1:5])
 
-    processed_data = []
-    san_fernando_data = []
-    current_port = None
-    is_san_fernando = False
+    validez = ""
+    for tag in soup.find_all(string=lambda t: t and "VALIDO" in t.upper() and "DESDE" in t.upper()):
+        validez = " ".join(tag.parent.get_text(separator=" ").split())[:250]
+        break
+    return filas, validez
 
-    for row in raw_table_data:
-        if not row:
-            continue
-        if row[0]:
-            current_port = row[0]
-            is_san_fernando = "SAN FERNANDO" in current_port.upper()
-        if len(row) >= 4 and is_san_fernando:
-            processed_data.append([current_port or ""] + row[1:])
-            san_fernando_data.append(row[1:])
 
-    # Si no se parseo nada, NO se escribe: antes se escribia el string vacio y
+try:
+    log("Hidrografía: pidiendo datos a la API del SHN...")
+    try:
+        filas, validez = _mareas_desde_api()
+        origen = "API"
+    except Exception as e_api:
+        log(f"Hidrografía: la API no sirvió ({e_api}); probando con el navegador.")
+        if driver is None:
+            raise RuntimeError(f"API falló ({e_api}) y no hay Selenium para el respaldo")
+        filas, validez = _mareas_desde_dom(driver)
+        origen = "DOM"
+
+    # Si no se parseo nada, NO se escribe. Antes se escribia el string vacio y
     # se perdia el ultimo dato bueno, justo cuando la pagina cambiaba y era
     # cuando mas falta hacia conservarlo. El bot prefiere un dato viejo, que ya
-    # avisa que esta viejo, antes que ninguno.
-    if not san_fernando_data:
-        raise RuntimeError(
-            "no se encontro ninguna fila de SAN FERNANDO: cambio la estructura "
-            f"de la pagina ({len(soup.find_all('table'))} tablas, "
-            f"{len(_candidatas)} candidatas). No se toca table_data.txt."
-        )
+    # avisa solo que esta viejo, antes que ninguno.
+    if not filas:
+        raise RuntimeError(f"no se encontró ninguna fila de {PUERTO_BUSCADO} "
+                           f"(origen {origen}). No se toca table_data.txt.")
 
-    table_text = f"{processed_data[0][0]}\n"
-    table_text += "Tipo\tHora\tAltura\tFecha\n"
-    for row in san_fernando_data:
-        if len(row) >= 4:
-            table_text += f"{row[0]}\t{row[1]}\t{row[2]}\t{row[3]}\n"
-
+    table_text = f"{PUERTO_BUSCADO}\nTipo\tHora\tAltura\tFecha\n"
+    for f_ in filas:
+        table_text += f"{f_[0]}\t{f_[1]}\t{f_[2]}\t{f_[3]}\n"
     with open("/home/facundol/deltix/table_data.txt", "w", encoding="utf-8") as f:
         f.write(table_text)
 
-    # Buscar texto de validez (aparece antes de la tabla en la página).
-    # El nodo de texto puede contener solo "VALIDO DESDE LAS" mientras que la fecha/hora
-    # está en elementos hermanos dentro del mismo contenedor — por eso subimos al parent.
-    validity_text = ""
-    for tag in soup.find_all(string=lambda t: t and "VALIDO" in t.upper() and "DESDE" in t.upper()):
-        el = tag.parent
-        for _ in range(5):
-            txt = " ".join(el.get_text(separator=" ").split())
-            if ("HASTA" in txt.upper() or any(c.isdigit() for c in txt)) and len(txt) < 250:
-                validity_text = txt
-                break
-            if el.parent and len(" ".join(el.parent.get_text(separator=" ").split())) < 300:
-                el = el.parent
-            else:
-                break
-        if not validity_text:
-            validity_text = " ".join(tag.split())
-        break
-    # Mismo criterio que arriba: no pisar lo bueno con vacio.
-    if validity_text:
+    # Mismo criterio: no pisar lo bueno con vacío.
+    if validez:
         with open("/home/facundol/deltix/validity.txt", "w", encoding="utf-8") as f:
-            f.write(validity_text)
+            f.write(validez)
     else:
-        log("AVISO: no se encontro el texto de validez; se deja el anterior.")
+        log("AVISO: sin texto de validez; se deja el anterior.")
 
-    log(f"Hidrografía OK — {len(san_fernando_data)} filas de San Fernando. Validez: '{validity_text}'")
+    log(f"Hidrografía OK por {origen} — {len(filas)} filas de {PUERTO_BUSCADO}. "
+        f"Validez: '{validez}'")
 
 except Exception as e:
     log(f"ERROR Hidrografía: {e}\n{traceback.format_exc()}")
-
-finally:
-    try:
-        if driver:
-            driver.quit()
-    except Exception:
-        pass
 
 log("scraping.py finalizado.")
