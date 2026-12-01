@@ -173,6 +173,16 @@ def _recorridos_cercanos(lat, lon, radio_m):
     return cercanos
 
 
+def puntos_de_recorrido(clave):
+    """Puntos [lat, lon, km, río] de un recorrido de red_lanchas.json."""
+    return _cargar()['recorridos'][clave]['puntos']
+
+
+def terminales():
+    """Terminales de los horarios: {clave: {'nombre', 'lat', 'lon', ...}}."""
+    return _cargar()['horarios']['terminales']
+
+
 def _clave(terminal, servicio):
     clave = terminal + '|' + '|'.join(servicio['recorrido'])
     hasta = servicio.get('hasta')
@@ -201,6 +211,7 @@ def proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M, horizo
           margen_min, minutos (que faltan), linea, empresa, numero, sentido ('ida' o
           'vuelta'), hora_terminal (salida o llegada en la terminal), terminal,
           destinos (lista de textos), distancia_m (del punto al recorrido de esa lancha),
+          recorridos (claves en red_lanchas.json, para dibujarlos: ver mapa_lanchas.py),
       'avisos': textos para mostrar junto con los horarios.
     """
     d = _cargar()
@@ -260,10 +271,12 @@ def proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M, horizo
                     'linea': s['linea'], 'empresa': linea['nombre'], 'numero': linea['numero'],
                     'sentido': s['sentido'], 'hora_terminal': hora_terminal,
                     'terminal': terminales[linea['terminal']]['nombre'], 'destinos': [],
-                    'distancia_m': round(cerca[0])})
+                    'distancia_m': round(cerca[0]), 'recorridos': []})
                 if s['destino'] not in p['destinos']:
                     p['destinos'].append(s['destino'])
                 p['distancia_m'] = min(p['distancia_m'], round(cerca[0]))
+                if _clave(linea['terminal'], s) not in p['recorridos']:
+                    p['recorridos'].append(_clave(linea['terminal'], s))
                 lineas_usadas.add(s['linea'])
 
     resultado['pasadas'] = sorted(pasadas.values(), key=lambda p: p['hora'])[:cantidad]

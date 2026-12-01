@@ -23,6 +23,7 @@ from tarifas_colectivas import texto_tarifas
 from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, aviso_precision, botones_radio,
                               pide_lanchas_cerca, proximas_lanchas, radio_en_texto,
                               texto_de_resultado)
+from mapa_lanchas import para_web as mapa_para_web
 from niveles_agua import ESCALA_PARA_LLM, frase
 from mareas_frescura import (aviso_tabla_vieja, aviso_png_viejo,
                              instruccion_para_llm)
@@ -1183,8 +1184,17 @@ def handle_lanchas_cerca(user_input, dispositivo):
     if r['rio'] is not None:
         chips.append(CHIP_LANCHAS_ACTUALIZAR)
     chips.append("Horarios de colectivas")
-    return {"reply": reply, "images": [], "quick_replies": chips,
+    resp = {"reply": reply, "images": [], "quick_replies": chips,
             "registro": f"[lanchas cerca · radio {radio} m · {len(r['pasadas'])} lanchas]"}
+    # El mapa va debajo del texto; si algo falla al dibujarlo, la respuesta sale igual.
+    try:
+        mapa = mapa_para_web(r, lat, lon)
+    except Exception as e:
+        print(f"[lanchas cerca] no se pudo dibujar el mapa: {e}")
+        mapa = None
+    if mapa:
+        resp["mapa"] = mapa
+    return resp
 
 
 _JAILBREAK_PATTERNS = [

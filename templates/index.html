@@ -584,7 +584,29 @@
       document.querySelectorAll('.quick-replies').forEach(el => el.remove());
     }
 
-    function addMessage(role, text, images = [], quickReplies = [], footerText = '', note = '') {
+    // Mapa de "Lanchas cerca mío". El SVG lo arma el servidor (mapa_lanchas.py) con
+    // números y colores fijos; los nombres de la leyenda van como texto, no como HTML.
+    function figuraMapa(mapa) {
+      const fig = document.createElement('figure');
+      fig.className = 'mapa-lanchas';
+      fig.innerHTML = mapa.svg;
+      const ley = document.createElement('figcaption');
+      (mapa.leyenda || []).forEach(item => {
+        const fila = document.createElement('span');
+        const color = document.createElement('i');
+        color.style.background = /^#[0-9a-f]{6}$/i.test(item.color) ? item.color : '#999';
+        fila.appendChild(color);
+        fila.appendChild(document.createTextNode(item.nombre));
+        ley.appendChild(fila);
+      });
+      const fuente = document.createElement('small');
+      fuente.textContent = mapa.atribucion || '';
+      ley.appendChild(fuente);
+      fig.appendChild(ley);
+      return fig;
+    }
+
+    function addMessage(role, text, images = [], quickReplies = [], footerText = '', note = '', mapa = null) {
       clearQuickReplies();
 
       const row = document.createElement('div');
@@ -605,6 +627,8 @@
         bub.innerHTML = fmt(text);
         col.appendChild(bub);
       }
+
+      if (mapa && mapa.svg) col.appendChild(figuraMapa(mapa));
 
       images.forEach(src => {
         const img = document.createElement('img');
@@ -688,7 +712,7 @@
         });
         const data = await res.json();
         removeTyping();
-        addMessage('bot', data.reply || '', data.images || [], data.quick_replies || [], data.footer_text || '', data.note || '');
+        addMessage('bot', data.reply || '', data.images || [], data.quick_replies || [], data.footer_text || '', data.note || '', data.mapa || null);
       } catch {
         removeTyping();
         addMessage('bot', 'Error de conexión. Intentá de nuevo.');

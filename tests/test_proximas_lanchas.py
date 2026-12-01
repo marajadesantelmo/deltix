@@ -134,5 +134,30 @@ class BotonesYPedidos(unittest.TestCase):
         self.assertIn('±1,5 km', aviso_precision(1500))
 
 
+class Mapa(unittest.TestCase):
+    def test_mapa_para_la_web(self):
+        import xml.etree.ElementTree as ET
+        from mapa_lanchas import para_web
+        r = proximas_lanchas(*MUSEO, momento=datetime(2026, 11, 30, 16, 5))
+        mapa = para_web(r, *MUSEO)
+        ET.fromstring(mapa['svg'])                     # SVG bien formado
+        self.assertEqual([l['nombre'] for l in mapa['leyenda']], ['Interisleña 451/452'])
+        self.assertIn('OpenStreetMap', mapa['atribucion'])
+
+    def test_sin_lanchas_no_hay_mapa(self):
+        from mapa_lanchas import para_web, png
+        r = proximas_lanchas(*OBELISCO, momento=datetime(2026, 12, 1, 10, 0))
+        self.assertIsNone(para_web(r, *OBELISCO))
+        self.assertIsNone(png(r, *OBELISCO))
+
+    def test_imagen_para_telegram(self):
+        from mapa_lanchas import png
+        r = proximas_lanchas(*MUSEO, momento=datetime(2026, 11, 30, 16, 5))
+        imagen = png(r, *MUSEO)
+        if imagen is None:
+            self.skipTest('Pillow no está instalado')
+        self.assertTrue(imagen.startswith(b'\x89PNG'))
+
+
 if __name__ == '__main__':
     unittest.main()

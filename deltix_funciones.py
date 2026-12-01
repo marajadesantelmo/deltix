@@ -16,6 +16,7 @@ from tarifas_colectivas import texto_tarifas
 from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, VIGENCIA_UBICACION_MIN, aviso_precision,
                               botones_radio, pide_lanchas_cerca, proximas_lanchas, radio_en_texto,
                               radio_texto, texto_de_resultado)
+from mapa_lanchas import png as mapa_png
 from hora_local import ahora
 from niveles_agua import frase
 from mareas_frescura import aviso_tabla_vieja, aviso_png_viejo
@@ -1282,6 +1283,14 @@ async def _responder_lanchas_cerca(update: Update, context: ContextTypes.DEFAULT
     r = await asyncio.to_thread(proximas_lanchas, u['lat'], u['lon'],
                                 momento=update.message.date, radio_m=radio)
     texto = texto_de_resultado(r) + aviso_precision(u['precision'])
+    # Primero el mapa y después el texto, que lleva el teclado. Si no hay Pillow o
+    # algo falla al dibujarlo, se manda solo el texto.
+    try:
+        imagen = await asyncio.to_thread(mapa_png, r, u['lat'], u['lon'])
+        if imagen:
+            await update.message.reply_photo(imagen)
+    except Exception as e:
+        print(f"[lanchas cerca] no se pudo mandar el mapa: {e}")
     filas = [[b] for b in botones_radio(radio, r['rio'] is not None)]
     filas.append([KeyboardButton(BOTON_LANCHAS_ACTUALIZAR, request_location=True)])
     filas.append(["/colectivas", "/menu"])

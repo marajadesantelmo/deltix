@@ -37,7 +37,12 @@ import requests
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HORARIOS = os.path.join(RAIZ, 'colectivas', 'horarios_lanchas.json')
 SALIDA = os.path.join(RAIZ, 'colectivas', 'red_lanchas.json')
+MAPA_BASE = os.path.join(RAIZ, 'colectivas', 'mapa_rios.json')
 CALENDARIO = os.path.join(RAIZ, 'colectivas', 'calendario_lanchas.json')
+# Ríos que el mapa dibuja más gruesos.
+RIOS_GRANDES = ('Río Paraná de las Palmas', 'Río Paraná Guazú', 'Río Paraná Miní', 'Río Luján',
+                'Río Barca Grande', 'Río Carabelas Grande')
+SIMPLIFICACION_GRADOS = 0.00025   # ~25 m: el mapa base no necesita más detalle
 
 # Recuadro del Delta inferior: de Tigre y Escobar hasta Brazo Largo.
 RECUADRO = (-34.47, -59.10, -33.85, -58.35)
@@ -47,6 +52,7 @@ SERVIDORES_OVERPASS = [
 ]
 UNION_MAXIMA_KM = 0.3   # une puntas sueltas de cauces que en OSM no se tocan
 SEPARACION_KM = 0.12    # un punto guardado cada ~120 m de recorrido
+TRAMO_MAXIMO_KM = 0.1   # los tramos de OSM más largos se parten (ver Red)
 ULTIMO_RIO_MAX_KM = 10  # del último río se toma hasta esta distancia desde donde entra la lancha
 
 
@@ -80,13 +86,21 @@ def bajar_osm():
 
 
 class Red:
-    """Grafo de cauces: cada vértice de OSM es un nodo y cada tramo, una arista en km."""
+    """Grafo de cauces: cada vértice de OSM es un nodo y cada tramo, una arista en km.
+
+    En los tramos rectos OSM pone un vértice cada varios cientos de metros (en el
+    Paraná de las Palmas, hasta 800 m). Esos tramos se parten en puntos cada
+    TRAMO_MAXIMO_KM: si no, alguien parado sobre el río quedaba "a 400 m" del
+    recorrido y el mapa pintaba el recorrido a pedacitos. Las distancias por el
+    agua no cambian, porque los puntos nuevos caen sobre el mismo tramo.
+    """
 
     def __init__(self, osm):
         self.coord = {}
         self.vecinos = {}
         self.por_nombre = {}
         self.nombre_de = {}      # nodo → nombre del cauce, para decirle al usuario dónde está
+        self._virtual = 0        # los puntos agregados llevan números negativos
         for via in osm['elements']:
             if via.get('type') != 'way' or not via.get('geometry'):
                 continue
@@ -94,14 +108,36 @@ class Red:
             for n, g in zip(ids, via['geometry']):
                 self.coord[n] = (g['lat'], g['lon'])
                 self.vecinos.setdefault(n, {})
+            todos = list(ids)
             for a, b in zip(ids, ids[1:]):
-                self._unir(a, b)
+                todos += self._unir_partido(a, b)
             nombre = via.get('tags', {}).get('name')
             if nombre:
-                self.por_nombre.setdefault(normalizar(nombre), set()).update(ids)
-                for n in ids:
+                self.por_nombre.setdefault(normalizar(nombre), set()).update(todos)
+                for n in todos:
                     self.nombre_de.setdefault(n, nombre)
         self._unir_puntas_sueltas()
+
+    def _unir_partido(self, a, b):
+        """Une a y b; si el tramo es largo, lo parte. Devuelve los puntos agregados."""
+        if a == b:
+            return []
+        partes = math.ceil(km_entre(*self.coord[a], *self.coord[b]) / TRAMO_MAXIMO_KM)
+        if partes <= 1:
+            self._unir(a, b)
+            return []
+        (la1, lo1), (la2, lo2) = self.coord[a], self.coord[b]
+        anterior, nuevos = a, []
+        for k in range(1, partes):
+            self._virtual -= 1
+            v = self._virtual
+            self.coord[v] = (la1 + (la2 - la1) * k / partes, lo1 + (lo2 - lo1) * k / partes)
+            self.vecinos[v] = {}
+            self._unir(anterior, v)
+            nuevos.append(v)
+            anterior = v
+        self._unir(anterior, b)
+        return nuevos
 
     def _unir(self, a, b):
         if a == b:
@@ -306,6 +342,48 @@ def calibrar(red, terminales):
             print(f'  {nombre}: {km:.1f} km en {minutos} min → {km / (minutos / 60):.1f} km/h')
 
 
+def simplificar(puntos, tolerancia):
+    """Douglas-Peucker: saca vértices que se apartan menos que la tolerancia (en grados)."""
+    if len(puntos) < 3:
+        return puntos
+    a, b = puntos[0], puntos[-1]
+    kx = math.cos(math.radians(a[0]))
+
+    def distancia(p):
+        ax, ay = (b[1] - a[1]) * kx, b[0] - a[0]
+        px_, py_ = (p[1] - a[1]) * kx, p[0] - a[0]
+        largo = ax * ax + ay * ay
+        t = 0 if largo == 0 else max(0, min(1, (px_ * ax + py_ * ay) / largo))
+        return math.hypot(px_ - t * ax, py_ - t * ay)
+
+    i, maximo = max(((i, distancia(p)) for i, p in enumerate(puntos[1:-1], 1)), key=lambda x: x[1])
+    if maximo <= tolerancia:
+        return [a, b]
+    return simplificar(puntos[:i + 1], tolerancia)[:-1] + simplificar(puntos[i:], tolerancia)
+
+
+def guardar_mapa_base(osm):
+    """colectivas/mapa_rios.json: todos los cauces, simplificados, para dibujar el mapa.
+
+    Cada vía es [nombre, clase, [[lat, lon], ...]], con clase 2 para los ríos
+    grandes, 1 para los demás con nombre y 0 para los canales sin nombre.
+    """
+    vias = []
+    for via in osm['elements']:
+        if via.get('type') != 'way' or not via.get('geometry'):
+            continue
+        nombre = via.get('tags', {}).get('name', '')
+        clase = 2 if nombre.startswith(RIOS_GRANDES) else (1 if nombre else 0)
+        puntos = simplificar([(g['lat'], g['lon']) for g in via['geometry']], SIMPLIFICACION_GRADOS)
+        vias.append([nombre, clase, [[round(la, 4), round(lo, 4)] for la, lo in puntos]])
+    with open(MAPA_BASE, 'w', encoding='utf-8') as f:
+        json.dump({'_descripcion': 'Cauces del Delta para dibujar el mapa de "Lanchas cerca mío". '
+                                   'Generado por scripts/construir_red_lanchas.py. No editar a mano.',
+                   '_fuente': '© colaboradores de OpenStreetMap, licencia ODbL (openstreetmap.org/copyright)',
+                   'vias': vias}, f, ensure_ascii=False, separators=(',', ':'))
+    print(f'Guardado {MAPA_BASE} ({os.path.getsize(MAPA_BASE) // 1024} KB, {len(vias)} cauces)')
+
+
 def actualizar_feriados():
     with open(CALENDARIO, encoding='utf-8') as f:
         calendario = json.load(f)
@@ -365,6 +443,7 @@ def main():
         print(f'  {clave}: {len(puntos)} puntos, {km_ultimo:.1f} km hasta el último río{aviso}')
 
     calibrar(red, terminales)
+    guardar_mapa_base(osm)
 
     salida = {
         '_descripcion': 'Recorridos de las lanchas sobre los ríos, generado por scripts/construir_red_lanchas.py. '

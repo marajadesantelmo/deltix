@@ -308,6 +308,37 @@ main { display: flex; flex-direction: column; flex: 1; overflow: hidden; min-wid
 }
 .chat-image:hover { transform: scale(1.01); }
 
+/* Mapa de "Lanchas cerca mío": el dibujo es un SVG que arma el servidor
+   (mapa_lanchas.py); el verde del fondo es el mismo en los dos temas. */
+.mapa-lanchas {
+  margin: 0;
+  max-width: 340px;
+  width: 100%;
+  border-radius: var(--radio);
+  border: 1px solid var(--borde);
+  box-shadow: var(--sombra);
+  overflow: hidden;
+  background: var(--superficie);
+}
+.mapa-lanchas svg { display: block; width: 100%; height: auto; }
+.mapa-lanchas figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 8px 12px 10px;
+  font-size: 13px;
+  color: var(--texto);
+}
+.mapa-lanchas figcaption i {
+  display: inline-block;
+  width: 18px;
+  height: 8px;
+  border-radius: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.mapa-lanchas figcaption small { flex-basis: 100%; font-size: 12px; color: var(--texto-tenue); }
+
 /* ── Respuestas rápidas debajo de cada mensaje del bot ── */
 .quick-replies {
   display: flex;
