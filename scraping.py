@@ -61,20 +61,27 @@ except Exception as e:
     driver = None
 
 # ── 3. Hidrografía Naval ─────────────────────────────────────────────────────
-# La pagina dejo de traer la tabla en el HTML. Ahora /oceanografia/pronostico.asp
-# es un cliente JavaScript que le pide los datos a la API publica del SHN y arma
-# la tabla en el navegador: el HTML que baja no tiene NI UN <table>. Por eso
-# soup.find("table") no encontraba nada y el scraper venia fallando.
+# La pagina de pronostico se rehizo: /oceanografia/pronostico.asp ya no trae la
+# tabla en el HTML, es un cliente JavaScript que le pide los datos a la API del
+# SHN. Y esa API esta detras de Cloudflare, que contesta 403 a cualquier IP de
+# datacenter: desde PythonAnywhere no entra ni urllib ni el navegador (por eso
+# tampoco servia renderizar la pagina con Selenium, el JS se come el mismo 403).
 #
-# Se intenta primero la API, que es de donde sale el dato y no necesita
-# navegador ni esperar a que renderice. Si no contesta, se cae al camino viejo:
-# dejar que Selenium ejecute el JS y parsear la tabla que quedo armada. Las
-# columnas que arma el JS son LUGAR / ESTADO / HORA / ALTURA / FECHA, o sea la
-# misma forma que ya esperaba el parser, con el nombre del puerto solo en su
-# primera fila.
+# Asi que el dato se saca de Datos Abiertos del SHN, de las Tablas de Marea, que
+# estan en www.hidro.gov.ar (sin Cloudflare) y se piden por POST:
+#
+#     https://www.hidro.gov.ar/DA/DatosAbiertos.asp
+#
+# OJO, no es exactamente el mismo dato: son las predicciones astronomicas, SIN
+# la correccion meteorologica que traia el pronostico. Con sudestada o bajante
+# fuerte la altura real se despega de la predicha. Por eso se sigue intentando
+# primero la API del pronostico: si algun dia contesta, gana ese dato.
 
-API_MAREAS = "https://api.shn.gob.ar/pronostico-mareologico/ultimo"
+API_PRONOSTICO = "https://api.shn.gob.ar/pronostico-mareologico/ultimo"
+TABLAS_MAREA = "https://www.hidro.gov.ar/Oceanografia/Tmareas/RE_TablasDeMarea.asp"
 PUERTO_BUSCADO = "SAN FERNANDO"
+LOCALIDAD_SHN = "SANF"          # codigo de San Fernando en el formulario
+UA = "DeltixBot/1.0 (bot comunitario del Delta del Parana)"
 
 
 def _hora_iso(iso):
@@ -89,17 +96,13 @@ def _fecha_iso(iso):
 
 
 def _mareas_desde_api():
-    """(filas, validez) desde la API del SHN. Cada fila es
-    [extremo, hora, altura, fecha]. Levanta excepcion si no sirve."""
+    """(filas, validez) del pronostico mareologico, que incluye la correccion
+    meteorologica. Cada fila es [tipo, hora, altura, fecha]."""
     import json
 
-    req = urllib.request.Request(API_MAREAS, headers={
-        "Accept": "application/json",
-        # Identificarse, no disfrazarse: muchos servidores rechazan el
-        # User-Agent por defecto de urllib.
-        "User-Agent": "DeltixBot/1.0 (bot comunitario del Delta del Parana)",
-    })
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    req = urllib.request.Request(API_PRONOSTICO, headers={
+        "Accept": "application/json", "User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=20) as resp:
         datos = json.loads(resp.read().decode("utf-8"))
 
     filas = []
@@ -107,102 +110,112 @@ def _mareas_desde_api():
         for puerto in zona.get("puertos", []):
             if PUERTO_BUSCADO in (puerto.get("puerto") or "").upper():
                 for v in puerto.get("valores", []):
-                    filas.append([
-                        str(v.get("extremo", "")).strip(),
-                        str(v.get("hora", "")).strip(),
-                        str(v.get("altura", "")).strip(),
-                        str(v.get("fecha", "")).strip(),
-                    ])
-
+                    filas.append([str(v.get("extremo", "")).strip(),
+                                  str(v.get("hora", "")).strip(),
+                                  str(v.get("altura", "")).strip(),
+                                  str(v.get("fecha", "")).strip()])
     validez = ""
     desde, hasta = datos.get("desde"), datos.get("hasta")
     if desde and hasta:
-        # Mismo texto que mostraba la pagina.
         validez = (f"VALIDO DESDE LAS {_hora_iso(desde)} Hs DE {_fecha_iso(desde)} "
                    f"HASTA LAS {_hora_iso(hasta)} Hs DE {_fecha_iso(hasta)}")
     return filas, validez
 
 
-def _tabla_de_mareas(soup):
-    """La tabla del pronostico entre todas las de la pagina, o None.
+def _tipo_por_alternancia(serie):
+    """Las Tablas de Marea dan dia, hora y altura, pero NO dicen si cada valor
+    es pleamar o bajamar. Se deduce de la forma de la curva: un valor mayor que
+    sus dos vecinos es pleamar, uno menor es bajamar. Sobre el mes entero, para
+    que los extremos de cada dia tengan vecino del dia de al lado."""
+    tipos = []
+    for i, (_, _, altura) in enumerate(serie):
+        previo = serie[i - 1][2] if i > 0 else None
+        siguiente = serie[i + 1][2] if i < len(serie) - 1 else None
+        if previo is None:
+            tipos.append("PLEAMAR" if siguiente is not None and altura > siguiente else "BAJAMAR")
+        elif siguiente is None:
+            tipos.append("PLEAMAR" if altura > previo else "BAJAMAR")
+        elif altura >= previo and altura >= siguiente:
+            tipos.append("PLEAMAR")
+        else:
+            tipos.append("BAJAMAR")
+    return tipos
 
-    Antes se tomaba soup.find("table"), o sea la primera del documento:
-    cualquier tabla de layout o de menu se llevaba puesto el scraper."""
-    def _califica(tabla):
-        txt = tabla.get_text(" ", strip=True).upper()
-        return ("PLEAMAR" in txt or "BAJAMAR" in txt) and PUERTO_BUSCADO in txt
 
-    candidatas = [t for t in soup.find_all("table") if _califica(t)]
-    # La mas interna: una tabla de layout que envuelva a la buena tambien
-    # contiene el texto, y si no nos llevariamos el envoltorio.
-    for t in candidatas:
-        if not any(o is not t and o in t.find_all("table") for o in candidatas):
-            return t
-    return None
-
-
-def _mareas_desde_dom(driver):
-    """(filas, validez) renderizando la pagina con Selenium. Respaldo para
-    cuando la API no contesta."""
+def _mareas_desde_tablas():
+    """(filas, validez) desde las Tablas de Marea de Datos Abiertos. Devuelve
+    solo las de hoy, para no cambiarle el significado a table_data.txt."""
+    import urllib.parse
     from bs4 import BeautifulSoup
 
-    driver.get("https://www.hidro.gov.ar/oceanografia/pronostico.asp")
-    # El JS pide la API y recien ahi arma la tabla: se espera a que aparezca en
-    # vez de dormir un rato fijo y cruzar los dedos.
-    tabla = None
-    soup = None
-    for _ in range(20):
-        time.sleep(1)
-        soup = BeautifulSoup(driver.page_source, "html.parser")
-        tabla = _tabla_de_mareas(soup)
-        if tabla is not None:
-            break
-    if tabla is None:
-        raise RuntimeError(
-            f"la pagina no mostro la tabla despues de 20s "
-            f"({len(soup.find_all('table')) if soup else 0} tablas en el DOM)")
+    hoy = ahora().date()
+    cuerpo = urllib.parse.urlencode({
+        "Localidad": LOCALIDAD_SHN,
+        "FAnio": str(hoy.year),
+        "FMes": f"{hoy.month:02d}",
+    }).encode("utf-8")
+    req = urllib.request.Request(TABLAS_MAREA, data=cuerpo, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        soup = BeautifulSoup(resp.read(), "html.parser")   # que detecte el encoding
+
+    # El mes viene partido en dos tablas (1-15 y 16-31), ambas con encabezado
+    # DIA / HORA:MIN / ALTURA (m), y el dia solo en su primera fila.
+    serie = []
+    for tabla in soup.find_all("table"):
+        filas_tabla = tabla.find_all("tr")
+        if not filas_tabla:
+            continue
+        enc = [c.get_text(" ", strip=True).upper()
+               for c in filas_tabla[0].find_all(["td", "th"])]
+        if not (len(enc) >= 3 and "DIA" in enc[0] and "HORA" in enc[1]):
+            continue
+        dia = None
+        for row in filas_tabla[1:]:
+            cols = [c.get_text(" ", strip=True) for c in row.find_all(["td", "th"])]
+            if len(cols) < 3:
+                continue
+            if cols[0].strip():
+                dia = cols[0].strip()
+            if not dia or ":" not in cols[1]:
+                continue
+            try:
+                altura = float(cols[2].replace(",", "."))   # vienen con coma
+            except ValueError:
+                continue
+            serie.append((int(dia), cols[1].strip(), altura))
+
+    serie.sort(key=lambda r: (r[0], r[1]))
+    tipos = _tipo_por_alternancia(serie)
 
     filas = []
-    mirando = False
-    for row in tabla.find_all("tr"):
-        # th de respaldo por si la fila del puerto es encabezado.
-        celdas = row.find_all("td") or row.find_all("th")
-        cols = [c.get_text(" ", strip=True) for c in celdas]
-        if len(cols) >= 5:
-            # LUGAR / ESTADO / HORA / ALTURA / FECHA. El nombre del puerto va
-            # solo en la primera fila de cada puerto, asi que se arrastra hasta
-            # que aparezca otro.
-            if cols[0]:
-                mirando = PUERTO_BUSCADO in cols[0].upper()
-            if mirando:
-                filas.append(cols[1:5])
+    for (dia, hora, altura), tipo in zip(serie, tipos):
+        if dia == hoy.day:
+            filas.append([tipo, hora, f"{altura:.2f}", hoy.strftime("%d/%m/%Y")])
 
-    validez = ""
-    for tag in soup.find_all(string=lambda t: t and "VALIDO" in t.upper() and "DESDE" in t.upper()):
-        validez = " ".join(tag.parent.get_text(separator=" ").split())[:250]
-        break
+    validez = ("tabla de predicción de mareas del SHN para "
+               f"{hoy.strftime('%d/%m/%Y')} — es la marea astronómica, sin "
+               "corrección por viento")
     return filas, validez
 
 
 try:
-    log("Hidrografía: pidiendo datos a la API del SHN...")
+    log("Hidrografía: pidiendo el pronóstico a la API del SHN...")
     try:
         filas, validez = _mareas_desde_api()
-        origen = "API"
+        origen = "API de pronóstico (con corrección meteorológica)"
     except Exception as e_api:
-        log(f"Hidrografía: la API no sirvió ({e_api}); probando con el navegador.")
-        if driver is None:
-            raise RuntimeError(f"API falló ({e_api}) y no hay Selenium para el respaldo")
-        filas, validez = _mareas_desde_dom(driver)
-        origen = "DOM"
+        log(f"Hidrografía: la API no contestó ({e_api}); "
+            f"voy a las Tablas de Marea de Datos Abiertos.")
+        filas, validez = _mareas_desde_tablas()
+        origen = "Tablas de Marea (predicción astronómica)"
 
-    # Si no se parseo nada, NO se escribe. Antes se escribia el string vacio y
-    # se perdia el ultimo dato bueno, justo cuando la pagina cambiaba y era
-    # cuando mas falta hacia conservarlo. El bot prefiere un dato viejo, que ya
-    # avisa solo que esta viejo, antes que ninguno.
+    # Si no se parseo nada NO se escribe: antes se escribia el string vacio y se
+    # perdia el ultimo dato bueno, justo cuando la pagina cambiaba y era cuando
+    # mas falta hacia conservarlo. El bot prefiere un dato viejo, que ya avisa
+    # solo que esta viejo, antes que ninguno.
     if not filas:
         raise RuntimeError(f"no se encontró ninguna fila de {PUERTO_BUSCADO} "
-                           f"(origen {origen}). No se toca table_data.txt.")
+                           f"({origen}). No se toca table_data.txt.")
 
     table_text = f"{PUERTO_BUSCADO}\nTipo\tHora\tAltura\tFecha\n"
     for f_ in filas:
@@ -214,11 +227,8 @@ try:
     if validez:
         with open("/home/facundol/deltix/validity.txt", "w", encoding="utf-8") as f:
             f.write(validez)
-    else:
-        log("AVISO: sin texto de validez; se deja el anterior.")
 
-    log(f"Hidrografía OK por {origen} — {len(filas)} filas de {PUERTO_BUSCADO}. "
-        f"Validez: '{validez}'")
+    log(f"Hidrografía OK por {origen} — {len(filas)} filas de {PUERTO_BUSCADO}.")
 
 except Exception as e:
     log(f"ERROR Hidrografía: {e}\n{traceback.format_exc()}")
