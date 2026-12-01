@@ -3,7 +3,7 @@ import random
 import time
 import asyncio
 from datetime import datetime
-from telegram import Update, ReplyKeyboardMarkup, ReplyKeyboardRemove
+from telegram import Update, ReplyKeyboardMarkup, ReplyKeyboardRemove, KeyboardButton
 from telegram.ext import ContextTypes, ConversationHandler
 import os
 import re
@@ -13,6 +13,9 @@ from email.message import EmailMessage
 from tokens import gmail_token
 from interislena_museo import texto_museo
 from tarifas_colectivas import texto_tarifas
+from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, VIGENCIA_UBICACION_MIN, aviso_precision,
+                              botones_radio, pide_lanchas_cerca, proximas_lanchas, radio_en_texto,
+                              radio_texto, texto_de_resultado)
 from hora_local import ahora
 from niveles_agua import frase
 from mareas_frescura import aviso_tabla_vieja, aviso_png_viejo
@@ -90,6 +93,7 @@ def generate_main_menu():
             "- <b>/hidrografia </b>   <i> mareas hidrografia</i>\n"
             "- <b>/windguru </b>   <i> pronóstico del clima de windgurú</i>\n"
             "- <b>/colectivas </b>   <i> horarios lanchas colectivas &#128337</i>\n"
+            "- <b>/cerca </b>   <i> lanchas que pasan cerca tuyo 📍</i>\n"
             "- <b>/tarifas </b>   <i> tarifas lanchas colectivas &#128178</i>\n"
             "- <b>/agenda </b>   <i> agenda del río 🌿</i>\n"
             "- <b>/almaceneras </b>   <i> lanchas almaceneras &#128676</i>\n"
@@ -1236,13 +1240,93 @@ async def responder_colectiva(update: Update, context: ContextTypes.DEFAULT_TYPE
     return ConversationHandler.END
 
 
+# ── Lanchas cerca mío ────────────────────────────────────────────────────────
+# Con el botón "📍 Lanchas cerca mío" la persona comparte su ubicación (Telegram
+# la pide con un botón propio) y el bot contesta qué lanchas pasan cerca y a qué
+# hora más o menos, según el día y la temporada (ver proximas_lanchas.py).
+# Los botones "📏 Ampliar a 1 km" recalculan con un radio más grande usando la
+# última ubicación, si no tiene más de 10 minutos.
+#
+# Privacidad: la ubicación queda solo en memoria (context.user_data) y la
+# respuesta se manda con reply_text y no con tracked_reply, para que el río y la
+# distancia no queden en el historial de chats de MySQL. El log de interacciones
+# registra el tipo "colectivas", sin el texto.
+BOTON_LANCHAS_CERCA = "📍 Lanchas cerca mío"
+BOTON_LANCHAS_ACTUALIZAR = "📍 Actualizar ubicación"
+
+
+def _teclado_pedir_ubicacion():
+    return ReplyKeyboardMarkup(
+        [[KeyboardButton(BOTON_LANCHAS_CERCA, request_location=True)], ["/colectivas", "/menu"]],
+        one_time_keyboard=True, input_field_placeholder="Compartí tu ubicación")
+
+
+async def lanchas_pedir_ubicacion(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    '''
+    Pide la ubicación para buscar las lanchas cercanas (comando /cerca o pedido escrito)
+    '''
+    await update.message.reply_text(
+        "📍 Para decirte qué lanchas pasan cerca necesito tu ubicación: tocá el botón "
+        f"«{BOTON_LANCHAS_CERCA}» de abajo y aceptá compartirla. La uso solo para esta "
+        "respuesta y no la guardo.\n\n"
+        "Si el botón no aparece (en Telegram de computadora, por ejemplo), mandala con el "
+        "clip 📎 → Ubicación.",
+        reply_markup=_teclado_pedir_ubicacion())
+    return ConversationHandler.END
+
+
+async def _responder_lanchas_cerca(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    u = context.user_data['lanchas_ubicacion']
+    radio = context.user_data.get('lanchas_radio', RADIO_LANCHAS)
+    # El cálculo recorre unos miles de puntos: en otro hilo, para no frenar al bot.
+    r = await asyncio.to_thread(proximas_lanchas, u['lat'], u['lon'],
+                                momento=update.message.date, radio_m=radio)
+    texto = texto_de_resultado(r) + aviso_precision(u['precision'])
+    filas = [[b] for b in botones_radio(radio, r['rio'] is not None)]
+    filas.append([KeyboardButton(BOTON_LANCHAS_ACTUALIZAR, request_location=True)])
+    filas.append(["/colectivas", "/menu"])
+    await update.message.reply_text(
+        texto, reply_markup=ReplyKeyboardMarkup(filas, one_time_keyboard=True,
+                                                input_field_placeholder="Ampliar, actualizar o volver"))
+    return ConversationHandler.END
+
+
+async def lanchas_cerca(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    '''
+    La persona compartió su ubicación: próximas lanchas que pasan cerca
+    '''
+    loc = update.message.location
+    context.user_data['lanchas_ubicacion'] = {
+        'lat': loc.latitude, 'lon': loc.longitude,
+        'precision': loc.horizontal_accuracy, 'cuando': time.time()}
+    return await _responder_lanchas_cerca(update, context)
+
+
+async def lanchas_radio(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    '''
+    Botones "📏 Ampliar a 1 km" / "📏 Volver a 600 m": recalcula con otro radio
+    '''
+    radio = radio_en_texto(update.message.text) or RADIO_LANCHAS
+    context.user_data['lanchas_radio'] = radio
+    u = context.user_data.get('lanchas_ubicacion')
+    if not u or time.time() - u['cuando'] > VIGENCIA_UBICACION_MIN * 60:
+        context.user_data.pop('lanchas_ubicacion', None)
+        await update.message.reply_text(
+            f"Listo, busco hasta {radio_texto(radio)}. Mandame de nuevo tu ubicación con el botón "
+            f"«{BOTON_LANCHAS_CERCA}» (la anterior tiene más de {VIGENCIA_UBICACION_MIN} minutos).",
+            reply_markup=_teclado_pedir_ubicacion())
+        return ConversationHandler.END
+    return await _responder_lanchas_cerca(update, context)
+
+
 async def colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     '''
     Seleccion de empresas de colectiva para pedir horario
     '''
     #user = update.effective_user
     #update_user_experience(user.id, 'colectivas')
-    teclado = [["Jilguero", "Interisleña", "Lineas Delta"], ["Tarifas"]]
+    teclado = [[KeyboardButton(BOTON_LANCHAS_CERCA, request_location=True)],
+               ["Jilguero", "Interisleña", "Lineas Delta"], ["Tarifas"]]
     # El atajo a la última consulta va en la primera fila: para el que viaja
     # siempre por el mismo lado, el horario queda a un tap en vez de tres.
     ultima = ultima_colectiva(update.effective_user.id) if update.effective_user else None
@@ -1251,7 +1335,9 @@ async def colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     await update.message.reply_text("""Elegí la empresa de lancha colectiva:\n
             - <b>Jilguero</b>   <i> va por el Carapachay-Angostura</i>
             - <b>Interisleña</b>   <i> Sarmiento, San Antonio y muchos más</i>
-            - <b>Lineas Delta</b>   <i> Caraguatá, Canal Arias, Paraná Miní</i>""",
+            - <b>Lineas Delta</b>   <i> Caraguatá, Canal Arias, Paraná Miní</i>
+
+O tocá <b>📍 Lanchas cerca mío</b> y te digo qué lanchas pasan cerca tuyo y a qué hora.""",
                                     parse_mode='HTML',
                                     reply_markup=ReplyKeyboardMarkup(
                                         teclado,
@@ -1268,6 +1354,11 @@ async def answer_colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 
     if "tarifa" in user_response:
         return await tarifas_colectivas(update, context)
+
+    # El botón de lanchas cerca llega como texto en los clientes que no pueden
+    # pedir la ubicación (y alguien puede escribirlo): se le explica cómo mandarla.
+    if update.message.text.strip().startswith("📍") or pide_lanchas_cerca(update.message.text):
+        return await lanchas_pedir_ubicacion(update, context)
 
     # El botón de repetir ("🔁 Jilguero vuelta") y cualquier mensaje que ya traiga
     # la consulta completa se contestan de una, sin volver a preguntar.

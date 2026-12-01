@@ -57,6 +57,9 @@ HANDLER_RESPONSE_TYPES = {
     "llm_fallback":     "llm",
     "nivel_agua":       "llm",
     "colectiva_directa": "colectivas",
+    "lanchas_cerca":           "colectivas",
+    "lanchas_radio":           "colectivas",
+    "lanchas_pedir_ubicacion": "colectivas",
     "agenda_rio":       "agenda",
     "amanita":          "agenda",
     "alfareria":        "agenda",
@@ -186,6 +189,7 @@ COMANDOS_MSG = (
     "/windguru — pronóstico de viento\n"
     "/hidrografia — altura del río\n"
     "/colectivas — horarios de lanchas colectivas\n"
+    "/cerca — lanchas que pasan cerca tuyo\n"
     "/tarifas — tarifas de lanchas colectivas\n"
     "/almaceneras — lanchas almacén\n"
     "/agenda — agenda del río\n"
@@ -201,6 +205,7 @@ def _comandos_validos():
         "start": start, "menu": menu, "cancel": cancel, "charlar": charlar,
         "mareas": mareas, "mareaa": mareas, "windguru": windguru, "memes": memes,
         "colaborar": colaborar, "mensajear": mensaje_trigger, "colectivas": colectivas,
+        "cerca": lanchas_pedir_ubicacion,
         "tarifas": tarifas_colectivas, "tarifa": tarifas_colectivas,
         "agenda": agenda_rio, "almaceneras": almaceneras, "hidrografia": hidrografia,
         "suscribirme": suscribirme, "desuscribirme": desuscribirme,
@@ -321,6 +326,20 @@ class _FiltroColectivaCompleta(filters.MessageFilter):
 
 
 FILTRO_COLECTIVA_COMPLETA = _FiltroColectivaCompleta()
+
+
+# -- Lanchas cerca mio: pedido escrito ----------------------------------------
+# "hay lanchas cerca mio?" o el texto del boton (en los clientes que no saben
+# pedir la ubicacion, el boton llega como texto): se contesta con el boton para
+# compartir la ubicacion. La ubicacion en si la atiende un MessageHandler de
+# filters.LOCATION.
+class _FiltroPideLanchasCerca(filters.MessageFilter):
+    def filter(self, message):
+        t = (message.text or '').strip()
+        return bool(t) and (t.startswith('\U0001F4CD') or pide_lanchas_cerca(t))
+
+
+FILTRO_PIDE_LANCHAS_CERCA = _FiltroPideLanchasCerca()
 
 
 async def colectiva_directa(update, context):
@@ -561,6 +580,7 @@ if __name__ == '__main__':
         wrap_handler_with_tracking(CommandHandler('colaborar', colaborar)),
         wrap_handler_with_tracking(CommandHandler('mensajear', mensaje_trigger)),
         wrap_handler_with_tracking(CommandHandler('colectivas', colectivas)),
+        wrap_handler_with_tracking(CommandHandler('cerca', lanchas_pedir_ubicacion)),
         wrap_handler_with_tracking(CommandHandler(['tarifas', 'tarifa'], tarifas_colectivas)),
         wrap_handler_with_tracking(CommandHandler('agenda', agenda_rio)),
         wrap_handler_with_tracking(CommandHandler('almaceneras', almaceneras)),
@@ -579,6 +599,14 @@ if __name__ == '__main__':
     
     # Other handlers for message text with tracking
     message_handlers = [
+        # Lanchas cerca mio. La ubicacion compartida: solo mensajes nuevos, porque
+        # una ubicacion en tiempo real manda una edicion por minuto y cada una
+        # dispararia otra respuesta. Despues, los botones "📏 Ampliar a 1 km" y el
+        # pedido escrito ("hay lanchas cerca mio?"), antes de que los tome el
+        # handler generico de "colectivas".
+        wrap_handler_with_tracking(MessageHandler(filters.LOCATION & filters.UpdateType.MESSAGE, lanchas_cerca)),
+        wrap_handler_with_tracking(MessageHandler(filters.Regex('^\U0001F4CF'), lanchas_radio)),
+        wrap_handler_with_tracking(MessageHandler(FILTRO_PIDE_LANCHAS_CERCA, lanchas_pedir_ubicacion)),
         # Menú: va PRIMERO para que pedirlo dispare el menú real y no el LLM,
         # que improvisaba una lista de comandos incompleta.
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)^[\s¿¡]*(men[uú]|opciones|comandos|ayuda|help)[\s!?.¿¡]*$'), menu)),

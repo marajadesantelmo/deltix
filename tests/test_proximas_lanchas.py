@@ -8,8 +8,9 @@ from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from proximas_lanchas import (distancia_texto, proximas_lanchas, temporadas,  # noqa: E402
-                              texto_proximas_lanchas, tipo_de_dia)
+from proximas_lanchas import (aviso_precision, botones_radio, distancia_texto,  # noqa: E402
+                              pide_lanchas_cerca, proximas_lanchas, radio_en_texto,
+                              temporadas, texto_proximas_lanchas, tipo_de_dia)
 
 MUSEO = (-34.3830, -58.5768)          # muelle del Museo Sarmiento, Río Sarmiento
 ESTACION_TIGRE = (-34.4210, -58.5800)
@@ -104,6 +105,33 @@ class Pasadas(unittest.TestCase):
         texto = texto_proximas_lanchas(*ESTACION_TIGRE, momento=datetime(2026, 12, 1, 8, 0))
         self.assertIn('Estación Fluvial de Tigre', texto)
         self.assertIn('08:30', texto)
+
+
+class BotonesYPedidos(unittest.TestCase):
+    """Lo que comparten la web y el bot de Telegram."""
+
+    def test_radio_de_los_botones(self):
+        self.assertEqual(radio_en_texto('📏 Ampliar a 1 km'), 1000)
+        self.assertEqual(radio_en_texto('📏 Ampliar a 1,5 km'), 1500)
+        self.assertEqual(radio_en_texto('📏 Volver a 600 m'), 600)
+        self.assertIsNone(radio_en_texto('📍 Lanchas cerca mío'))
+        self.assertIsNone(radio_en_texto('📏 Ampliar a 50 km'))     # fuera de rango
+
+    def test_botones_para_ampliar_y_volver(self):
+        self.assertEqual(botones_radio(600, True), ['📏 Ampliar a 1 km'])
+        self.assertEqual(botones_radio(1000, True), ['📏 Ampliar a 2 km', '📏 Volver a 600 m'])
+        self.assertEqual(botones_radio(3000, True), ['📏 Volver a 600 m'])
+        self.assertEqual(botones_radio(1000, False), ['📏 Ampliar a 2 km'])   # sin recorridos, solo ampliar
+
+    def test_pedido_escrito(self):
+        self.assertTrue(pide_lanchas_cerca('hay lanchas cerca mío?'))
+        self.assertTrue(pide_lanchas_cerca('Qué colectiva pasa por mi ubicación'))
+        self.assertFalse(pide_lanchas_cerca('a qué hora pasa la lancha cerca del museo?'))
+
+    def test_aviso_de_gps_impreciso(self):
+        self.assertEqual(aviso_precision(None), '')
+        self.assertEqual(aviso_precision(50), '')
+        self.assertIn('±1,5 km', aviso_precision(1500))
 
 
 if __name__ == '__main__':

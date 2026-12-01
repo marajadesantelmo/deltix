@@ -28,6 +28,8 @@ Uso:
 import json
 import math
 import os
+import re
+import unicodedata
 from datetime import date, datetime, timedelta
 
 from hora_local import ARGENTINA, ahora
@@ -298,6 +300,58 @@ def distancia_texto(metros):
         return f"{metros} m"
     decimas = round(metros / 100)
     return f"{decimas // 10},{decimas % 10} km"
+
+
+# ── Radio de búsqueda, botones y pedidos escritos (los usan la web y Telegram) ──
+
+RADIOS = [600, 1000, 2000, 3000]          # los que ofrecen los botones de ampliar
+VIGENCIA_UBICACION_MIN = 10               # "Ampliar" reusa la ubicación si no es más vieja
+PRECISION_A_AVISAR_M = 300                # GPS con más margen que esto: se avisa
+_RADIO_EN_TEXTO_RE = re.compile(r'(\d+(?:[.,]\d+)?)\s*(km|m)\b')
+# "hay lanchas cerca mío?", "qué colectiva pasa cerca de mi ubicación", sobre el
+# texto sin acentos y en minúsculas. Exige "cerca mío/de mí/de acá" o "mi
+# ubicación": "la lancha que pasa cerca del museo" es otra pregunta.
+_PIDE_LANCHAS_CERCA_RE = re.compile(
+    r'\b(lanchas?|colectivas?)\b.*\b(cerca (mio|mia|de mi|de aca|de donde estoy)|donde estoy|mi ubicacion)\b')
+
+
+def radio_texto(metros):
+    """Para los botones: 600 → '600 m', 1000 → '1 km', 1500 → '1,5 km'."""
+    if metros < 1000:
+        return f"{metros} m"
+    return f"{metros // 1000} km" if metros % 1000 == 0 else distancia_texto(metros)
+
+
+def radio_en_texto(texto):
+    """Radio que dice un botón ('📏 Ampliar a 1 km' → 1000), o None. Entre 100 m y 5 km."""
+    m = _RADIO_EN_TEXTO_RE.search(texto or '')
+    if not m:
+        return None
+    valor = float(m.group(1).replace(',', '.')) * (1000 if m.group(2) == 'km' else 1)
+    return int(valor) if 100 <= valor <= 5000 else None
+
+
+def botones_radio(radio, hay_recorridos):
+    """Botones para cambiar el radio después de una respuesta."""
+    siguiente = next((x for x in RADIOS if x > radio), None)
+    botones = [f"📏 Ampliar a {radio_texto(siguiente)}"] if siguiente else []
+    if hay_recorridos and radio > RADIO_M:
+        botones.append(f"📏 Volver a {radio_texto(RADIO_M)}")
+    return botones
+
+
+def aviso_precision(precision_m):
+    """Línea para sumar a la respuesta si el GPS da una ubicación con mucho margen."""
+    if not precision_m or precision_m <= PRECISION_A_AVISAR_M:
+        return ""
+    return (f"\n📡 Tu ubicación es aproximada (±{distancia_texto(round(precision_m))}): "
+            "alguna de estas lanchas puede quedarte más lejos.")
+
+
+def pide_lanchas_cerca(texto):
+    """True si un mensaje escrito pide las lanchas que pasan cerca de quien escribe."""
+    t = unicodedata.normalize('NFD', (texto or '').lower()).encode('ascii', 'ignore').decode('ascii')
+    return bool(_PIDE_LANCHAS_CERCA_RE.search(t))
 
 
 def texto_proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M):

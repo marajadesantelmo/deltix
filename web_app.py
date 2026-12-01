@@ -20,8 +20,9 @@ from openai import OpenAI
 
 from interislena_museo import texto_museo
 from tarifas_colectivas import texto_tarifas
-from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, distancia_texto,
-                              proximas_lanchas, texto_de_resultado)
+from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, aviso_precision, botones_radio,
+                              pide_lanchas_cerca, proximas_lanchas, radio_en_texto,
+                              texto_de_resultado)
 from niveles_agua import ESCALA_PARA_LLM, frase
 from mareas_frescura import (aviso_tabla_vieja, aviso_png_viejo,
                              instruccion_para_llm)
@@ -1101,12 +1102,10 @@ def handle_colectivas_flow(user_input):
 # Los botones "📏 Ampliar a 1 km" vuelven a consultar con un radio más grande.
 # La ubicación se usa para esta respuesta y no se guarda: el log registra que
 # hubo una consulta y con qué radio, no dónde estaba la persona.
+# Los radios, los botones de ampliar y el aviso de GPS impreciso están en
+# proximas_lanchas.py, compartidos con el bot de Telegram.
 CHIP_LANCHAS_CERCA = "📍 Lanchas cerca mío"
 CHIP_LANCHAS_ACTUALIZAR = "📍 Actualizar"
-RADIOS_LANCHAS = [600, 1000, 2000, 3000]
-_LANCHAS_CERCA_RE = re.compile(
-    r'\b(lanchas?|colectivas?)\b.*\b(cerca (mio|mia|de mi|de aca|de donde estoy)|donde estoy|mi ubicacion)\b')
-_RADIO_EN_TEXTO_RE = re.compile(r'(\d+(?:[.,]\d+)?)\s*(km|m)\b')
 _LANCHAS_SIN_UBICACION = {
     'denegada': ("No tengo permiso para ver tu ubicación 📍\n"
                  "Para darlo, tocá el candado (o los ajustes del sitio) al lado de la dirección, "
@@ -1119,16 +1118,9 @@ _LANCHAS_SIN_UBICACION = {
 }
 
 
-def _radio_texto(metros):
-    """600 → '600 m', 1000 → '1 km', 1500 → '1,5 km' (para los botones)."""
-    if metros < 1000:
-        return f"{metros} m"
-    return f"{metros // 1000} km" if metros % 1000 == 0 else distancia_texto(metros)
-
-
 def _pide_lanchas_cerca(texto):
     t = texto.strip()
-    return t.startswith(('📍', '📏')) or bool(_LANCHAS_CERCA_RE.search(_norm(t)))
+    return t.startswith(('📍', '📏')) or pide_lanchas_cerca(t)
 
 
 def _es_numero(x):
@@ -1151,12 +1143,7 @@ def _radio_pedido(dispositivo, texto):
     radio = dispositivo.get('radio_m')
     if _es_numero(radio) and 100 <= radio <= 5000:
         return int(radio)
-    m = _RADIO_EN_TEXTO_RE.search(texto)
-    if m:
-        valor = float(m.group(1).replace(',', '.')) * (1000 if m.group(2) == 'km' else 1)
-        if 100 <= valor <= 5000:
-            return int(valor)
-    return RADIO_LANCHAS
+    return radio_en_texto(texto) or RADIO_LANCHAS
 
 
 def _momento_del_dispositivo(dispositivo):
@@ -1191,19 +1178,11 @@ def handle_lanchas_cerca(user_input, dispositivo):
     lat, lon, precision = ubicacion
     radio = _radio_pedido(dispositivo, user_input)
     r = proximas_lanchas(lat, lon, momento=_momento_del_dispositivo(dispositivo), radio_m=radio)
-    reply = texto_de_resultado(r)
-    if precision and precision > 300:
-        reply += (f"\n📡 Tu ubicación es aproximada (±{distancia_texto(precision)}): "
-                  "alguna de estas lanchas puede quedarte más lejos.")
-
-    siguiente = next((x for x in RADIOS_LANCHAS if x > radio), None)
-    chips = [f"📏 Ampliar a {_radio_texto(siguiente)}"] if siguiente else []
-    if r['rio'] is None:
-        chips.append("Horarios de colectivas")
-    else:
-        if radio > RADIO_LANCHAS:
-            chips.append(f"📏 Volver a {_radio_texto(RADIO_LANCHAS)}")
-        chips += [CHIP_LANCHAS_ACTUALIZAR, "Horarios de colectivas"]
+    reply = texto_de_resultado(r) + aviso_precision(precision)
+    chips = botones_radio(radio, r['rio'] is not None)
+    if r['rio'] is not None:
+        chips.append(CHIP_LANCHAS_ACTUALIZAR)
+    chips.append("Horarios de colectivas")
     return {"reply": reply, "images": [], "quick_replies": chips,
             "registro": f"[lanchas cerca · radio {radio} m · {len(r['pasadas'])} lanchas]"}
 
