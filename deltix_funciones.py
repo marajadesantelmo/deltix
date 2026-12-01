@@ -94,7 +94,7 @@ def generate_main_menu():
             "- <b>/hidrografia </b>   <i> mareas hidrografia</i>\n"
             "- <b>/windguru </b>   <i> pronóstico del clima de windgurú</i>\n"
             "- <b>/colectivas </b>   <i> horarios lanchas colectivas &#128337</i>\n"
-            "- <b>/cerca </b>   <i> lanchas que pasan cerca tuyo 📍</i>\n"
+            "- <b>/cerca </b>   <i> lanchas que pasan cerca de vos 📍</i>\n"
             "- <b>/tarifas </b>   <i> tarifas lanchas colectivas &#128178</i>\n"
             "- <b>/agenda </b>   <i> agenda del río 🌿</i>\n"
             "- <b>/almaceneras </b>   <i> lanchas almaceneras &#128676</i>\n"
@@ -1241,8 +1241,8 @@ async def responder_colectiva(update: Update, context: ContextTypes.DEFAULT_TYPE
     return ConversationHandler.END
 
 
-# ── Lanchas cerca mío ────────────────────────────────────────────────────────
-# Con el botón "📍 Lanchas cerca mío" la persona comparte su ubicación (Telegram
+# ── Lanchas cerca de mí ──────────────────────────────────────────────────────
+# Con el botón "📍 Lanchas cerca de mí" la persona comparte su ubicación (Telegram
 # la pide con un botón propio) y el bot contesta qué lanchas pasan cerca y a qué
 # hora más o menos, según el día y la temporada (ver proximas_lanchas.py).
 # Los botones "📏 Ampliar a 1 km" recalculan con un radio más grande usando la
@@ -1252,7 +1252,7 @@ async def responder_colectiva(update: Update, context: ContextTypes.DEFAULT_TYPE
 # respuesta se manda con reply_text y no con tracked_reply, para que el río y la
 # distancia no queden en el historial de chats de MySQL. El log de interacciones
 # registra el tipo "colectivas", sin el texto.
-BOTON_LANCHAS_CERCA = "📍 Lanchas cerca mío"
+BOTON_LANCHAS_CERCA = "📍 Lanchas cerca de mí"
 BOTON_LANCHAS_ACTUALIZAR = "📍 Actualizar ubicación"
 
 
@@ -1346,7 +1346,7 @@ async def colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             - <b>Interisleña</b>   <i> Sarmiento, San Antonio y muchos más</i>
             - <b>Lineas Delta</b>   <i> Caraguatá, Canal Arias, Paraná Miní</i>
 
-O tocá <b>📍 Lanchas cerca mío</b> y te digo qué lanchas pasan cerca tuyo y a qué hora.""",
+O tocá <b>📍 Lanchas cerca de mí</b> y te digo qué lanchas pasan cerca de vos y a qué hora.""",
                                     parse_mode='HTML',
                                     reply_markup=ReplyKeyboardMarkup(
                                         teclado,

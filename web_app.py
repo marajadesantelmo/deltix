@@ -1098,14 +1098,14 @@ def handle_colectivas_flow(user_input):
 
 
 # ── Lanchas cerca: próximas colectivas según dónde está la persona ────────────
-# El botón "📍 Lanchas cerca mío" le pide la ubicación al navegador (solo si la
+# El botón "📍 Lanchas cerca de mí" le pide la ubicación al navegador (solo si la
 # persona da permiso) y la manda con el mensaje, junto con el radio de búsqueda.
 # Los botones "📏 Ampliar a 1 km" vuelven a consultar con un radio más grande.
 # La ubicación se usa para esta respuesta y no se guarda: el log registra que
 # hubo una consulta y con qué radio, no dónde estaba la persona.
 # Los radios, los botones de ampliar y el aviso de GPS impreciso están en
 # proximas_lanchas.py, compartidos con el bot de Telegram.
-CHIP_LANCHAS_CERCA = "📍 Lanchas cerca mío"
+CHIP_LANCHAS_CERCA = "📍 Lanchas cerca de mí"
 CHIP_LANCHAS_ACTUALIZAR = "📍 Actualizar"
 _LANCHAS_SIN_UBICACION = {
     'denegada': ("No tengo permiso para ver tu ubicación 📍\n"
@@ -1170,7 +1170,7 @@ def handle_lanchas_cerca(user_input, dispositivo):
     if ubicacion is None:
         error = dispositivo.get('ubicacion_error')
         reply = _LANCHAS_SIN_UBICACION.get(error) or (
-            "Para buscar las lanchas que pasan cerca tuyo necesito tu ubicación: tocá "
+            "Para buscar las lanchas que pasan cerca de vos necesito tu ubicación: tocá "
             f"«{CHIP_LANCHAS_CERCA}» y permití el acceso cuando el navegador lo pida. "
             "La uso solo para esta respuesta y no la guardo.")
         return {"reply": reply, "images": [], "quick_replies": [CHIP_LANCHAS_CERCA, "Horarios de colectivas"],

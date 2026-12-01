@@ -388,7 +388,7 @@ def texto_de_resultado(r):
         nombre = _cargar()['horarios']['terminales'][r['terminal']]['nombre']
         encabezado = f"🛥️ Próximas lanchas en {nombre}"
     else:
-        encabezado = f"🛥️ Próximas lanchas cerca tuyo · {r['rio']} (a {distancia_texto(r['distancia_m'])})"
+        encabezado = f"🛥️ Próximas lanchas cerca de vos · {r['rio']} (a {distancia_texto(r['distancia_m'])})"
     lineas = [encabezado, f"📅 {cuando}", ""]
 
     if not r['pasadas']:

@@ -584,7 +584,7 @@
       document.querySelectorAll('.quick-replies').forEach(el => el.remove());
     }
 
-    // Mapa de "Lanchas cerca mío". El SVG lo arma el servidor (mapa_lanchas.py) con
+    // Mapa de "Lanchas cerca de mí". El SVG lo arma el servidor (mapa_lanchas.py) con
     // números y colores fijos; los nombres de la leyenda van como texto, no como HTML.
     function figuraMapa(mapa) {
       const fig = document.createElement('figure');
@@ -724,7 +724,7 @@
     }
 
     // ── Lanchas cerca: ubicación del dispositivo ───────────────────────────────
-    // "📍 Lanchas cerca mío" y "📍 Actualizar" le piden la ubicación al navegador;
+    // "📍 Lanchas cerca de mí" y "📍 Actualizar" le piden la ubicación al navegador;
     // "📏 Ampliar a 1 km" reusa la última si tiene menos de 10 minutos, con otro radio.
     // La ubicación viaja solo con estos mensajes y no se guarda en el teléfono; el
     // radio elegido sí, para la próxima consulta.

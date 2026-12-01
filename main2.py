@@ -189,7 +189,7 @@ COMANDOS_MSG = (
     "/windguru — pronóstico de viento\n"
     "/hidrografia — altura del río\n"
     "/colectivas — horarios de lanchas colectivas\n"
-    "/cerca — lanchas que pasan cerca tuyo\n"
+    "/cerca — lanchas que pasan cerca de vos\n"
     "/tarifas — tarifas de lanchas colectivas\n"
     "/almaceneras — lanchas almacén\n"
     "/agenda — agenda del río\n"
@@ -328,7 +328,7 @@ class _FiltroColectivaCompleta(filters.MessageFilter):
 FILTRO_COLECTIVA_COMPLETA = _FiltroColectivaCompleta()
 
 
-# -- Lanchas cerca mio: pedido escrito ----------------------------------------
+# -- Lanchas cerca de mi: pedido escrito --------------------------------------
 # "hay lanchas cerca mio?" o el texto del boton (en los clientes que no saben
 # pedir la ubicacion, el boton llega como texto): se contesta con el boton para
 # compartir la ubicacion. La ubicacion en si la atiende un MessageHandler de
@@ -599,7 +599,7 @@ if __name__ == '__main__':
     
     # Other handlers for message text with tracking
     message_handlers = [
-        # Lanchas cerca mio. La ubicacion compartida: solo mensajes nuevos, porque
+        # Lanchas cerca de mi. La ubicacion compartida: solo mensajes nuevos, porque
         # una ubicacion en tiempo real manda una edicion por minuto y cada una
         # dispararia otra respuesta. Despues, los botones "📏 Ampliar a 1 km" y el
         # pedido escrito ("hay lanchas cerca mio?"), antes de que los tome el

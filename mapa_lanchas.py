@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Mapa de «Lanchas cerca mío»: el punto, el radio de búsqueda y, con el color de
+Mapa de «Lanchas cerca de mí»: el punto, el radio de búsqueda y, con el color de
 cada empresa, los tramos de río por donde pasan las lanchas de la respuesta.
 
 El dibujo se arma una sola vez en píxeles (dibujo()) y sale en dos formatos:

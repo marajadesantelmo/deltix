@@ -308,7 +308,7 @@ main { display: flex; flex-direction: column; flex: 1; overflow: hidden; min-wid
 }
 .chat-image:hover { transform: scale(1.01); }
 
-/* Mapa de "Lanchas cerca mío": el dibujo es un SVG que arma el servidor
+/* Mapa de "Lanchas cerca de mí": el dibujo es un SVG que arma el servidor
    (mapa_lanchas.py); el verde del fondo es el mismo en los dos temas. */
 .mapa-lanchas {
   margin: 0;

@@ -377,7 +377,7 @@ def guardar_mapa_base(osm):
         puntos = simplificar([(g['lat'], g['lon']) for g in via['geometry']], SIMPLIFICACION_GRADOS)
         vias.append([nombre, clase, [[round(la, 4), round(lo, 4)] for la, lo in puntos]])
     with open(MAPA_BASE, 'w', encoding='utf-8') as f:
-        json.dump({'_descripcion': 'Cauces del Delta para dibujar el mapa de "Lanchas cerca mío". '
+        json.dump({'_descripcion': 'Cauces del Delta para dibujar el mapa de "Lanchas cerca de mí". '
                                    'Generado por scripts/construir_red_lanchas.py. No editar a mano.',
                    '_fuente': '© colaboradores de OpenStreetMap, licencia ODbL (openstreetmap.org/copyright)',
                    'vias': vias}, f, ensure_ascii=False, separators=(',', ':'))

@@ -114,7 +114,7 @@ class BotonesYPedidos(unittest.TestCase):
         self.assertEqual(radio_en_texto('📏 Ampliar a 1 km'), 1000)
         self.assertEqual(radio_en_texto('📏 Ampliar a 1,5 km'), 1500)
         self.assertEqual(radio_en_texto('📏 Volver a 600 m'), 600)
-        self.assertIsNone(radio_en_texto('📍 Lanchas cerca mío'))
+        self.assertIsNone(radio_en_texto('📍 Lanchas cerca de mí'))
         self.assertIsNone(radio_en_texto('📏 Ampliar a 50 km'))     # fuera de rango
 
     def test_botones_para_ampliar_y_volver(self):
