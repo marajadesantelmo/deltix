@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Revisión de Deltix</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;800&family=Red+Hat+Text:wght@400;500;700&family=Red+Hat+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: notas de un colega a otro que no programa; palabras simples, sin código
+   IDEA el recorrido de la lancha colectiva: cada etapa es un muelle, la lancha marca dónde estamos
+   PICTURE la ruta vertical con paradas hechas (junco), la actual (lancha) y las que siguen
+   COLOUR blanco, tinta verde río #12312b, marrón río #9a6b2f, rojo/naranja/ocre por urgencia
+   TYPE Red Hat Display + Red Hat Text
+   LAYOUT laptop: título y pedido a la izquierda, ruta a la derecha; teléfono: apilado */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1a17);--ink:light-dark(#12312b,#e4ece8);--soft:light-dark(#4d625c,#9fb3ac);--line:light-dark(#dfe6e2,#263a34);--panel:light-dark(#f3f6f2,#16241f);--rio:light-dark(#9a6b2f,#d3a463);--junco:light-dark(#3f7a3a,#86c47d);--alta:light-dark(#c93a2b,#ff7a66);--media:light-dark(#d97a12,#ffad4d);--baja:light-dark(#b39012,#e2c44a);--code:light-dark(#f6f3ec,#1b2a25)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "Red Hat Text",system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.1;margin:0}
+h1{font-size:clamp(34px,5vw,50px);font-weight:800}
+h2{font-size:clamp(24px,3vw,32px);font-weight:800;margin-bottom:14px}
+h3{font-size:19px;font-weight:600;margin:0 0 6px}
+p{margin:0 0 12px;max-width:68ch}
+a{color:var(--junco);font-weight:700}
+.top{border-top:10px solid var(--rio)}
+.hero{display:grid;gap:36px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:880px){.hero{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}}
+.de{color:var(--soft);margin:10px 0 22px}
+.ask{font-size:18px;border-left:4px solid var(--junco);padding-left:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px}
+.ruta{list-style:none;margin:14px 0 0;padding:0;max-width:none}
+.ruta li{position:relative;padding:0 0 20px 46px;margin:0}
+.ruta li::before{content:"";position:absolute;left:15px;top:14px;bottom:-6px;width:6px;background:color-mix(in srgb,var(--rio) 45%,transparent);border-radius:3px}
+.ruta li.hecho::before{background:var(--junco)}
+.ruta li:last-child{padding-bottom:0}
+.ruta li:last-child::before{display:none}
+.ruta .p{position:absolute;left:6px;top:2px;width:24px;height:24px;border-radius:50%;border:4px solid var(--rio);background:var(--bg)}
+.ruta .hecho .p{background:var(--junco);border-color:var(--junco)}
+.ruta .hecho .p::after{content:"";position:absolute;left:5px;top:1px;width:5px;height:10px;border:solid var(--bg);border-width:0 3px 3px 0;transform:rotate(45deg)}
+.ruta .ahora .p{border-color:var(--rio);background:var(--rio)}
+.ruta b{display:block;line-height:1.3}
+.ruta span{display:block;font-size:15px;color:var(--soft)}
+.ruta .ahora{padding-top:4px}
+.ruta .ahora b{font-size:19px}
+.lancha{position:absolute;left:-2px;top:-26px;width:42px;height:26px}
+.sec{border-top:1px solid var(--line)}
+.hechos{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:960px){.hechos{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);align-items:start}}
+.tarjetas{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:600px){.tarjetas{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tarjeta{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.tarjeta p{margin:0;font-size:15px}
+.tarjeta p+p{margin-top:10px}
+.tarjeta.nueva,.tarjeta.ancha{grid-column:1/-1}
+.tarjeta.nueva{border:2px solid var(--junco)}
+.tarjeta.nueva h3{font-size:22px}
+.nuevo{display:inline-block;font:700 13px "Red Hat Text",sans-serif;color:var(--bg);background:var(--junco);border-radius:4px;padding:1px 8px;margin-right:8px;vertical-align:3px}
+.boton{display:inline-block;background:var(--junco);color:var(--bg);text-decoration:none;padding:10px 18px;border-radius:8px;margin:4px 0 6px}
+.url{display:block;font-size:14px;color:var(--soft);margin-bottom:14px;overflow-wrap:anywhere}
+.nota{border-left:4px solid var(--rio);padding:4px 0 4px 14px;margin-top:18px;max-width:none}
+.item{display:grid;grid-template-columns:minmax(0,1fr);gap:4px 28px;padding:18px 0;border-bottom:1px solid var(--line)}
+@media(min-width:880px){.item{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}}
+.item.ancho{grid-template-columns:minmax(0,1fr)}
+.item:last-child{border-bottom:0}
+.tag{display:inline-block;font-size:13px;font-weight:700;padding:2px 8px;border-radius:4px;color:#fff;margin-right:8px;vertical-align:2px}
+.tag.b{color:#2a2300}
+.a{background:var(--alta)}.m{background:var(--media)}.b{background:var(--baja)}
+.quien{display:inline-block;font-size:13px;font-weight:700;color:var(--soft);border:1px solid var(--line);border-radius:999px;padding:1px 10px;margin-top:8px}
+.grupo{font:700 15px "Red Hat Text",sans-serif;color:var(--soft);margin:26px 0 0}
+ul,ol{margin:0 0 12px;padding-left:20px;max-width:70ch}li{margin-bottom:6px}
+.drift{display:grid;gap:18px;grid-template-columns:minmax(0,1fr);margin-top:8px}
+@media(min-width:700px){.drift{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr);gap:6px;font-size:14px}
+.cols div{border-radius:6px;padding:10px}
+.cols strong{display:block;font-size:13px;margin-bottom:6px;color:var(--soft);font-weight:500}
+.solo{background:color-mix(in srgb,var(--media) 22%,transparent);border:1px solid var(--media)}
+.ambos{background:color-mix(in srgb,var(--junco) 14%,transparent);border:1px solid color-mix(in srgb,var(--junco) 50%,transparent)}
+.big{font:800 34px/1 "Red Hat Display",sans-serif;display:block;margin-bottom:4px;color:var(--ink)}
+.bien{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:700px){.bien{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.bien div{border-left:4px solid var(--junco);padding:4px 0 4px 14px}
+.seguir{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:800px){.seguir{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.seguir ol{margin:10px 0 0}
+details{border:1px solid var(--line);border-radius:10px;padding:14px 18px}
+summary{cursor:pointer;font-weight:700}
+code{font-family:"Red Hat Mono",ui-monospace,monospace;font-size:.9em;background:var(--code);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;border-bottom:2px solid var(--line);padding:8px 10px 8px 0}
+td{padding:8px 10px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+footer{color:var(--soft);font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:10px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--soft);font-weight:700}}
+</style>
+</head>
+<body>
+<div class="band top">
+ <div class="wrap hero">
+  <div>
+   <h1>Revisión de Deltix</h1>
+   <p class="de">Notas para Facu, de Felipe. Actualizado el 1 de diciembre de 2026. Esta copia está en el repositorio, que es público: lo pendiente de seguridad va en el documento que te pasé por link.</p>
+   <p class="ask">Deltix anda y está pensado para la gente que lo usa. Te pido dos cosas: que pruebes la demo y que me des el OK para pasar los cambios a la web real.</p>
+   <p>Lo armaste con Lovable y yo lo estoy revisando y sumando mejoras. La más nueva es <b>«Lanchas cerca de mí»</b>: con la ubicación del celular, el bot dice qué lanchas pasan cerca y a qué hora, con un mapa. Ya anda también en Telegram, y en la web cada uno puede guardar <b>sus muelles</b> para consultar sin GPS. Abajo está lo que ya hice, lo que falta ordenado por urgencia y quién tiene que hacer cada cosa. No hace falta saber programar para seguirlo.</p>
+  </div>
+  <div class="panel" aria-label="En qué etapa estamos">
+   <h3>Dónde estamos</h3>
+   <ol class="ruta">
+    <li class="hecho"><i class="p"></i><b>Revisión del código</b><span>Hecha el 29 de noviembre</span></li>
+    <li class="hecho"><i class="p"></i><b>Mejoras en una rama aparte</b><span>Web nueva, hora local, menos datos fijos en el programa, «Lanchas cerca de mí» en la web y en Telegram, y muelles favoritos</span></li>
+    <li class="hecho"><i class="p"></i><b>Demo en internet</b><span>deltix-demo.onrender.com, funcionando, con la IA contestando</span></li>
+    <li class="ahora"><i class="p"></i><svg class="lancha" viewBox="0 0 42 26" aria-hidden="true"><path d="M3 15h36l-6 8H9z" fill="var(--rio)"/><rect x="11" y="6" width="19" height="9" rx="2" fill="var(--ink)"/><rect x="14" y="8.5" width="4" height="3.5" fill="var(--bg)"/><rect x="21" y="8.5" width="4" height="3.5" fill="var(--bg)"/></svg><b>Lo mirás vos</b><span>Probá la demo y decime qué te parece</span></li>
+    <li><i class="p"></i><b>Pasar los cambios a la web real</b><span>Con tu OK</span></li>
+    <li><i class="p"></i><b>Seguir con lo pendiente</b><span>Quedan 2 cosas urgentes y 4 importantes</span></li>
+   </ol>
+  </div>
+ </div>
+</div>
+
+<div class="band sec"><div class="wrap">
+ <h2>Ya está hecho: las mejoras y la demo</h2>
+ <p>Los cambios están en una <b>rama</b>: una copia del proyecto donde pruebo cosas sin tocar el Deltix que usa la gente. Para que los veas funcionando armé una <b>demo</b>, una copia de la web publicada aparte.</p>
+ <div class="hechos">
+  <div class="tarjetas">
+   <div class="tarjeta nueva"><h3><span class="nuevo">Nuevo</span>Muelles favoritos</h3>
+    <p>Para no depender del GPS, cada persona puede marcar sus muelles: el de su casa, el de amigos, un recreo. En la web se abre «⭐ Mis muelles», desde el menú de los tres puntos o al lado de «📍 Lanchas cerca de mí». Ahí se toca el muelle en un mapa, o se usa la ubicación si estás en él, y se le pone un nombre. Entran hasta 8, y se pueden mover, renombrar y borrar.</p>
+    <p>Cada muelle aparece como un botón, por ejemplo «📌 Casa», que muestra las lanchas que pasan a menos de 200 metros de ese muelle. Con esa distancia no se cuelan las de otro río cercano: sobre el Río Capitán, buscando a 600 metros aparecía también Líneas Delta, que pasa por otro cauce. Si hace falta, se puede ampliar. Al abrir el mapa de la respuesta, los muelles también aparecen marcados.</p>
+    <p>Quedan guardados solo en el celular o la compu de cada persona, no en el servidor, y no se anotan en los registros. En iPhone, si la web no se usa por una semana, Safari puede borrarlos, salvo que Deltix esté agregado a la pantalla de inicio. Por ahora están solo en la web, no en Telegram.</p></div>
+   <div class="tarjeta ancha"><h3>«Lanchas cerca de mí»</h3>
+    <p>En Colectivas está el botón «📍 Lanchas cerca de mí». Si la persona da permiso, se usa la ubicación del celular para decirle qué lanchas pasan cerca y a qué hora, más o menos. Tiene en cuenta el día (de semana, sábado, domingo o feriado) y la temporada: época de clases para Líneas Delta, invierno o verano para Interisleña.</p>
+    <p>Los horarios solo dicen a qué hora sale o llega la lancha a Tigre o a Escobar. La hora en cada muelle se calcula con la distancia por el río, y por eso cada una lleva un margen de unos 10 minutos cerca de Tigre. Comparado con lo que publica Interisleña para el Museo Sarmiento, la diferencia es de 3 minutos. Busca hasta 600 metros y se puede ampliar a 1, 2 o 3 km. La ubicación no se guarda.</p>
+    <p>La respuesta muestra los horarios y, al final, el enlace «🗺️ Mapa». Al tocarlo aparece un mapa con el punto, la distancia de búsqueda y, con el color de cada empresa, los ríos por donde pasan esas lanchas. Desde el 1 de diciembre también está en el bot de Telegram: con /cerca o con el botón de /colectivas, la persona comparte su ubicación y recibe los mismos horarios, y el mapa si toca el botón «🗺️ Mapa». En Telegram la ubicación no queda en el historial de chats.</p>
+    <p>Faltan los horarios de la línea 454 (El León), y los de la 455 (Pfluger, desde Escobar) son de 2024. Para probar cualquier punto del Delta, día y hora sin estar ahí, hay una <a href="https://claude.ai/artifact/VnPJfsjNgPWBdSgYaQXTvn">página de prueba con mapa</a>.</p></div>
+   <div class="tarjeta"><h3>Web renovada</h3><p>Colores del humedal, modo claro y oscuro y letra más fácil de leer. Los botones de consulta rápida quedan siempre arriba del cuadro para escribir. Emergencias está siempre a la vista, con los números listos para llamar. Los teléfonos, WhatsApp e Instagram que aparecen en las respuestas se abren con un toque, y las fotos se agrandan. En el celular se ven todos los botones a la vez, en tres renglones, y se esconden mientras escribís para que el teclado no tape la conversación.</p></div>
+   <div class="tarjeta"><h3>El bot sabe qué hora es</h3><p>Cada consulta lleva la fecha y la hora del celular de quien pregunta. Así, "¿cuándo pasa la próxima lancha?" se contesta con la hora de verdad y no con una supuesta.</p></div>
+   <div class="tarjeta"><h3>Más fácil de mantener</h3><p>El servicio de IA se puede cambiar desde la configuración, sin tocar el programa, y al arrancar queda anotado cuál se usa. El límite de consultas a la IA cuenta por persona aunque la web esté detrás de otro servidor. Y el diseño quedó en archivos aparte, más fáciles de retocar.</p></div>
+  </div>
+  <div class="panel">
+   <h3>La demo</h3>
+   <a class="boton" href="https://deltix-demo.onrender.com">Abrir la demo</a>
+   <span class="url">deltix-demo.onrender.com</span>
+   <p><b>Tené en cuenta</b></p>
+   <ul>
+    <li>Mareas, Windgurú, Hidrografía y clima se actualizan solos cada hora. Windgurú aparece en castellano y con la hora argentina.</li>
+    <li>Es gratuita: si nadie la usa por un rato se duerme, y la próxima vez puede tardar cerca de un minuto en abrir.</li>
+    <li>Usa otro servicio de IA (Groq, gratis), así que las respuestas pueden variar un poco respecto de las del bot real.</li>
+    <li>Lo que se carga en los formularios se borra cuando se reinicia, y no manda mails.</li>
+    <li>Para «Lanchas cerca de mí», abrila desde el celular: Colectivas → «📍 Lanchas cerca de mí» y aceptá el permiso de ubicación.</li>
+    <li>Para probarlo sin estar en el Delta, marcá un muelle en «⭐ Mis muelles» y tocá su botón «📌».</li>
+   </ul>
+  </div>
+ </div>
+ <p class="nota"><b>Subido el 30 de noviembre:</b> Groq dio de baja el modelo de IA que usaba la demo, así que pasé a uno nuevo y la IA volvió a contestar. Windgurú ya aparece en castellano y con la hora argentina. En el celular, el cuadro para escribir muestra dos renglones y el panel de botones desaparece cuando sube el teclado; lo probé en un teléfono y anda bien. A la tarde subí la primera versión de «Lanchas cerca de mí».</p>
+ <p class="nota"><b>Subido el 1 de diciembre:</b> «Lanchas cerca mío» pasó a llamarse «Lanchas cerca de mí», y las respuestas dicen «cerca de vos». Llegó al bot de Telegram, las respuestas suman un mapa que se abre con «🗺️ Mapa» y en la web se suman los muelles favoritos, todo contado arriba.</p>
+</div></div>
+
+<div class="band sec"><div class="wrap">
+ <h2>Lo que falta: 2 cosas urgentes, 4 importantes y algunos detalles</h2>
+ <p>Cada punto dice quién lo hace. Lo que dice "Vos" es porque las cuentas o el servidor son tuyos. Lo que dice "Yo" lo preparo en una rama aparte para que lo mires antes de pasarlo a la web real.</p>
+
+ <p class="grupo">Urgente</p>
+ <div class="item">
+  <div><span class="tag a">Urgente</span><b>El bot se frena para todos cuando hace una pausa</b><br><span class="quien">Yo</span></div>
+  <div><p>Cuando el bot espera unos segundos antes de mandar algo, por ejemplo un meme, se queda quieto y no le contesta a nadie más hasta que termina. Hay 16 pausas así. El arreglo es sencillo.</p></div>
+ </div>
+ <div class="item">
+  <div><span class="tag a">Urgente</span><b>Hay suscriptos a Windgurú que pueden no estar recibiendo el pronóstico</b><br><span class="quien">Yo</span></div>
+  <div><p>Según cómo se suscribe la persona, el bot la anota en uno de tres archivos distintos, y el envío diario lee uno solo.</p></div>
+ </div>
+
+ <p class="grupo">Importante</p>
+ <div class="item">
+  <div><span class="tag m">Importante</span><b>No hay copias de seguridad</b><br><span class="quien">Juntos</span></div>
+  <div><p>Los usuarios, los suscriptores, el historial de chats y las conversaciones de Tincho están en un solo lugar. Si algo se rompe, se pierden, y un archivo de usuarios ya se rompió una vez. Propuesta: una copia automática todos los días que guarde los últimos 30 días. Yo armo la tarea y vos la activás en PythonAnywhere.</p></div>
+ </div>
+ <div class="item">
+  <div><span class="tag m">Importante</span><b>Los datos de la gente se guardan para siempre</b><br><span class="quien">Decidís vos</span></div>
+  <div><p>El bot guarda el nombre y el usuario de Telegram de cada persona, cuándo usó cada función y el texto completo de sus chats, aunque se desuscriba. La web guarda lo que se deja en los formularios. La Ley 25.326 de datos personales da derecho a pedir que se borren. Propuesta:</p>
+  <ul><li>Avisar al empezar qué se guarda y para qué.</li>
+  <li>Un comando /borrarmisdatos.</li>
+  <li>Borrar los chats viejos: la IA solo usa los últimos 6 mensajes.</li></ul></div>
+ </div>
+ <div class="item">
+  <div><span class="tag m">Importante</span><b>"Sí" con tilde no se entiende</b><br><span class="quien">Yo</span></div>
+  <div><p>Cuando el bot pregunta sí o no, solo entiende "si" sin tilde. El corrector del celular la pone sola, y entonces el mensaje le llega a la IA en vez de a la pregunta.</p></div>
+ </div>
+ <div class="item ancho">
+  <div><span class="tag m">Importante</span><b>El bot y la web tienen cada uno su copia del contenido, y ya no coinciden</b> <span class="quien">Yo</span></div>
+  <div><p>Almaceneras, agenda, palabras clave e instrucciones de la IA están escritas dos veces. Cuando se cambia una, la otra queda vieja. La solución es guardar ese contenido en un solo lugar y que el bot y la web lo lean de ahí. Así se ven hoy:</p>
+  <div class="drift">
+   <div class="panel"><h3>Almaceneras</h3><div class="cols">
+    <div class="solo"><strong>Solo Telegram</strong><span class="big">1</span>Nelida G</div>
+    <div class="ambos"><strong>En los dos</strong><span class="big">15</span>con nombres y recorridos escritos distinto</div>
+    <div class="solo"><strong>Solo web</strong><span class="big">2</span>Carmencita, Ondimar</div></div></div>
+   <div class="panel"><h3>Agenda del Río</h3><div class="cols">
+    <div class="solo"><strong>Solo Telegram</strong><span class="big">1</span>Viajes Vita / Óscar T aparte</div>
+    <div class="ambos"><strong>En los dos</strong><span class="big">~20</span>fichas, con textos que ya difieren</div>
+    <div class="solo"><strong>Solo web</strong><span class="big">3</span>Deltafix, Mecánica Náutica, La Residuoteca</div></div></div>
+  </div></div>
+ </div>
+
+ <p class="grupo">Puede esperar</p>
+ <div class="item">
+  <div><span class="tag b">Con tiempo</span><b>Horarios que faltan para «Lanchas cerca de mí»</b><br><span class="quien">Vos</span></div>
+  <div><p>No tengo los horarios de la línea 454 (El León), y los de la 455 (Pfluger, desde Escobar) son de 2024: el PDF de la Provincia ya no está en su página. Los de verano de Interisleña también están incompletos. Si los conseguís, o conocés a alguien de esas empresas, se cargan en un rato.</p></div>
+ </div>
+ <div class="item">
+  <div><span class="tag b">Con tiempo</span><b>Detalles y orden</b><br><span class="quien">Yo</span></div>
+  <div><ul>
+   <li>Cuando algo falla, no queda anotado qué pasó: la persona ve "error" y no hay forma de averiguar la causa.</li>
+   <li>La agenda busca pedazos de palabra: "Elena" o "llena" hacen saltar a La Lena, y "vitamina" a Viajes Vita.</li>
+   <li>Hay unos 25 archivos sueltos. Agruparlos por tema, como ya está Tincho, haría más fácil orientarse.</li>
+   <li>Tincho tiene 60 pruebas automáticas, que verifican solas que todo siga andando. El bot principal no tenía ninguna; ahora «Lanchas cerca de mí» y los muelles tienen 28.</li>
+   <li>En la lista de componentes hay un paquete viejo que puede romper la instalación, y una tarea automática de GitHub que no hace nada.</li>
+  </ul></div>
+ </div>
+</div></div>
+
+<div class="band sec"><div class="wrap">
+ <h2>Lo que ya está muy bien</h2>
+ <div class="bien">
+  <div><b>Explica el porqué.</b> Los comentarios del código cuentan cada decisión con el caso real que la motivó. Eso ayuda muchísimo a quien venga después, incluida la IA.</div>
+  <div><b>Las colectivas.</b> Están resueltas en un solo lugar y sirven de modelo para ordenar la agenda y las suscripciones.</div>
+  <div><b>La IA está bien cuidada.</b> Tiene instrucciones firmes para no inventar horarios, respuestas fijas cuando hay datos y un límite de uso en la web.</div>
+  <div><b>Tincho.</b> Está ordenado y tiene sus pruebas automáticas: es la forma a la que podría ir el resto.</div>
+ </div>
+</div></div>
+
+<div class="band sec"><div class="wrap">
+ <h2>Cómo seguimos</h2>
+ <div class="seguir">
+  <div class="panel"><h3>Lo que necesito de vos</h3><ol>
+   <li>Probar la <a href="https://deltix-demo.onrender.com">demo</a> y contarme qué te parece.</li>
+   <li>Probar «Lanchas cerca de mí» desde una isla, en la web y en Telegram, marcar tu muelle en «⭐ Mis muelles» y contarme si las horas cierran con las de verdad.</li>
+   <li>Darme el OK para pasar los cambios a la web real. Lo podemos hacer juntos.</li>
+   <li>Más adelante, activar la copia de seguridad diaria en PythonAnywhere, y si podés, conseguir los horarios de El León (454) y los actuales de la 455.</li>
+  </ol></div>
+  <div class="panel"><h3>Lo que preparo yo</h3><ol>
+   <li>Que el bot no se frene con las pausas.</li>
+   <li>Un solo archivo de suscriptos a Windgurú.</li>
+   <li>Que entienda "Sí" con tilde.</li>
+   <li>La copia de seguridad diaria.</li>
+   <li>Después: un solo lugar para el contenido del bot y la web, y el aviso y borrado de datos personales.</li>
+  </ol></div>
+ </div>
+ <p class="nota">Mientras tanto, si cambiás algo con Lovable, avisame: así juntamos tus cambios con los míos sin que se pisen.</p>
+</div></div>
+
+<div class="band sec"><div class="wrap">
+ <details>
+  <summary>Lista técnica, para quien haga los cambios</summary>
+  <p style="margin-top:10px">Los números de línea son de <code>main</code>, commit <code>ebd567c</code>. Las mejoras de código están en <code>dev</code> hasta el commit <code>3069ae3</code>; <code>mejoras</code> está igual y la demo se publica desde ahí.</p>
+  <div class="scroll"><table class="stack">
+   <thead><tr><th>Tema</th><th>Dónde</th><th>Qué hacer</th></tr></thead>
+   <tbody>
+    <tr><td data-l="Tema">Lanchas cerca de mí y muelles favoritos</td><td data-l="Dónde"><code>proximas_lanchas.py</code>, <code>mapa_lanchas.py</code>, <code>colectivas/*.json</code>, <code>scripts/construir_red_lanchas.py</code>, <code>handle_lanchas_cerca</code> en <code>web_app.py</code>, la parte de lanchas cerca en <code>deltix_funciones.py</code>, la ventana de muelles en <code>templates/index.html</code></td><td data-l="Qué hacer">Web en <code>6cccab9</code>, Telegram en <code>750bc28</code>, mapa en <code>ab979f3</code>, nombre nuevo en <code>db5c7bf</code>, muelles favoritos en <code>809fb36</code> (solo web, en <code>localStorage</code>, a 200 m) y el mapa a pedido con «🗺️ Mapa» en <code>3069ae3</code>. 28 pruebas en <code>tests/test_proximas_lanchas.py</code>. Falta: horarios de la 454 y actuales de la 455, verano de Interisleña y regenerar la red si cambia un recorrido.</td></tr>
+    <tr><td data-l="Tema">Pausas bloqueantes</td><td data-l="Dónde"><code>deltix_funciones.py</code>, 16 lugares</td><td data-l="Qué hacer"><code>await asyncio.sleep</code> en vez de <code>time.sleep</code>.</td></tr>
+    <tr><td data-l="Tema">Suscriptores de Windguru en tres rutas</td><td data-l="Dónde"><code>deltix_funciones.py:629, 756, 812</code></td><td data-l="Qué hacer">Usar siempre <code>subscribers_windguru_path</code>.</td></tr>
+    <tr><td data-l="Tema">CSV de usuarios reescrito en cada mensaje</td><td data-l="Dónde"><code>update_user_experience</code>; parche en <code>main2.py:144</code></td><td data-l="Qué hacer">Tablas <code>usuarios</code> y <code>suscripciones</code> en MySQL, o SQLite como Tincho.</td></tr>
+    <tr><td data-l="Tema">Backups</td><td data-l="Dónde">todo el proyecto</td><td data-l="Qué hacer">Tarea diaria con <code>mysqldump</code> y los CSV en <code>respaldos/</code>, 30 días; SQLite con <code>.backup</code>.</td></tr>
+    <tr><td data-l="Tema">"Sí" con tilde</td><td data-l="Dónde"><code>main2.py:685, 695-700</code></td><td data-l="Qué hacer"><code>(?i)^\s*(s[ií]|no)\s*[.!]?$</code> y normalizar antes de comparar.</td></tr>
+    <tr><td data-l="Tema">Contenido duplicado bot/web</td><td data-l="Dónde"><code>web_app.py</code>, <code>deltix_funciones.py</code>, <code>llm_connector.py</code></td><td data-l="Qué hacer">JSON en <code>rag/</code> y un módulo común.</td></tr>
+    <tr><td data-l="Tema">Suscripción y agenda repetidas</td><td data-l="Dónde"><code>deltix_funciones.py:227-543, 691-906, 1688</code></td><td data-l="Qué hacer">Una función <code>suscribir(servicio)</code> y una tabla <code>AGENDA</code>.</td></tr>
+    <tr><td data-l="Tema">Lista de comandos en cinco lugares</td><td data-l="Dónde"><code>main2.py:34, 198, 230, 552, 581</code></td><td data-l="Qué hacer">Una tabla comando → función, tipo y sinónimos.</td></tr>
+    <tr><td data-l="Tema">Archivos y conexiones abiertos</td><td data-l="Dónde">20 × <code>open(..., "rb")</code>; <code>main2.py:107</code></td><td data-l="Qué hacer"><code>with open(...)</code> y cerrar el cursor en <code>finally</code>.</td></tr>
+    <tr><td data-l="Tema">Agenda por subcadenas</td><td data-l="Dónde"><code>deltix_funciones.py:321-366</code></td><td data-l="Qué hacer">Comparar palabras enteras, como <code>parsear_colectiva</code>.</td></tr>
+    <tr><td data-l="Tema">Errores sin rastro</td><td data-l="Dónde">33 × <code>except Exception</code>, 162 <code>print</code></td><td data-l="Qué hacer"><code>logging</code> con <code>logger.exception</code> y archivo rotativo.</td></tr>
+    <tr><td data-l="Tema">Dependencias</td><td data-l="Dónde"><code>requirements.txt</code></td><td data-l="Qué hacer">Sacar <code>asyncio</code> y <code>nest_asyncio</code>, fijar la versión de <code>openai</code>.</td></tr>
+    <tr><td data-l="Tema">Rutas fijas y estructura</td><td data-l="Dónde"><code>/home/facundol/deltix/</code>, 28 veces en 7 archivos</td><td data-l="Qué hacer"><code>BASE = os.path.dirname(os.path.abspath(__file__))</code>; carpetas <code>bot/</code>, <code>web/</code>, <code>envios/</code>, <code>scraping/</code>.</td></tr>
+    <tr><td data-l="Tema">Workflow sin efecto</td><td data-l="Dónde"><code>.github/workflows/pull_data.yml</code></td><td data-l="Qué hacer">Borrarlo o usarlo para correr tests.</td></tr>
+   </tbody>
+  </table></div>
+ </details>
+</div></div>
+
+<div class="band sec"><div class="wrap"><footer>Revisión hecha leyendo el código, sin ejecutarlo ni probar la web real. La demo la probé el 30 de noviembre: anda y la IA contesta con los horarios correctos. «Lanchas cerca de mí» y los muelles favoritos están probados con pruebas automáticas, en un navegador y contra la demo publicada el 1 de diciembre, pero todavía no desde una isla con el GPS de un celular.</footer></div></div>
+</body>
+</html>
