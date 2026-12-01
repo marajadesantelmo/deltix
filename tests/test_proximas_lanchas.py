@@ -8,11 +8,12 @@ from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from proximas_lanchas import (aviso_precision, botones_radio, distancia_texto,  # noqa: E402
+from proximas_lanchas import (RADIO_MUELLE_M, aviso_precision, botones_radio, distancia_texto,  # noqa: E402
                               pide_lanchas_cerca, proximas_lanchas, radio_en_texto,
-                              temporadas, texto_proximas_lanchas, tipo_de_dia)
+                              temporadas, texto_de_resultado, texto_proximas_lanchas, tipo_de_dia)
 
 MUSEO = (-34.3830, -58.5768)          # muelle del Museo Sarmiento, Río Sarmiento
+MUELLE_RIO_CAPITAN = (-34.33331, -58.56089)
 ESTACION_TIGRE = (-34.4210, -58.5800)
 MUELLE_ESCOBAR = (-34.2468, -58.7309)
 OBELISCO = (-34.6037, -58.3816)
@@ -106,6 +107,28 @@ class Pasadas(unittest.TestCase):
         self.assertIn('Estación Fluvial de Tigre', texto)
         self.assertIn('08:30', texto)
 
+    def test_texto_desde_un_muelle_favorito(self):
+        r = proximas_lanchas(*MUSEO, momento=datetime(2026, 11, 30, 16, 5))
+        texto = texto_de_resultado(r, muelle='Casa')
+        self.assertTrue(texto.startswith('🛥️ Próximas lanchas por tu muelle «Casa» · Río Sarmiento'))
+        self.assertIn('Interisleña', texto)
+
+    def test_muelle_favorito_lejos_de_los_recorridos(self):
+        r = proximas_lanchas(*OBELISCO, momento=datetime(2026, 12, 1, 10, 0))
+        texto = texto_de_resultado(r, muelle='Casa')
+        self.assertIn('de tu muelle «Casa»', texto)
+        self.assertIn('Mis muelles', texto)
+
+    def test_desde_un_muelle_solo_las_lanchas_de_ese_rio(self):
+        # Sobre el Río Capitán pasa Interisleña; Líneas Delta va por otro cauce a
+        # unos 500 m. Con el radio del GPS entra; con el de los muelles, no.
+        momento = datetime(2026, 12, 1, 4, 0)
+        lineas = {radio: {p['linea'] for p in proximas_lanchas(*MUELLE_RIO_CAPITAN, momento=momento, cantidad=300,
+                                                                horizonte_horas=19, radio_m=radio)['pasadas']}
+                  for radio in (RADIO_MUELLE_M, 600)}
+        self.assertEqual(lineas[RADIO_MUELLE_M], {'interislena'})
+        self.assertIn('lineas_delta', lineas[600])
+
 
 class BotonesYPedidos(unittest.TestCase):
     """Lo que comparten la web y el bot de Telegram."""
@@ -122,6 +145,11 @@ class BotonesYPedidos(unittest.TestCase):
         self.assertEqual(botones_radio(1000, True), ['📏 Ampliar a 2 km', '📏 Volver a 600 m'])
         self.assertEqual(botones_radio(3000, True), ['📏 Volver a 600 m'])
         self.assertEqual(botones_radio(1000, False), ['📏 Ampliar a 2 km'])   # sin recorridos, solo ampliar
+
+    def test_botones_desde_un_muelle(self):
+        self.assertEqual(botones_radio(RADIO_MUELLE_M, True, base=RADIO_MUELLE_M), ['📏 Ampliar a 600 m'])
+        self.assertEqual(botones_radio(600, True, base=RADIO_MUELLE_M), ['📏 Ampliar a 1 km', '📏 Volver a 200 m'])
+        self.assertEqual(radio_en_texto('📏 Volver a 200 m'), 200)
 
     def test_pedido_escrito(self):
         self.assertTrue(pide_lanchas_cerca('hay lanchas cerca mío?'))
@@ -143,6 +171,27 @@ class Mapa(unittest.TestCase):
         ET.fromstring(mapa['svg'])                     # SVG bien formado
         self.assertEqual([l['nombre'] for l in mapa['leyenda']], ['Interisleña 451/452'])
         self.assertIn('OpenStreetMap', mapa['atribucion'])
+
+    def test_desde_un_muelle_no_marca_el_centro(self):
+        from mapa_lanchas import para_web
+        r = proximas_lanchas(*MUSEO, momento=datetime(2026, 11, 30, 16, 5))
+        self.assertIn('r="10"', para_web(r, *MUSEO)['svg'])                       # "estás acá"
+        self.assertNotIn('r="10"', para_web(r, *MUSEO, marcar_centro=False)['svg'])
+
+    def test_proyeccion_para_los_muelles_coincide_con_el_dibujo(self):
+        # La web ubica los muelles favoritos con la proyección: tiene que caer donde
+        # el servidor dibuja las cosas. Se compara con el cuadrado de la terminal.
+        import xml.etree.ElementTree as ET
+        from mapa_lanchas import para_web
+        from proximas_lanchas import terminales
+        r = proximas_lanchas(*ESTACION_TIGRE, momento=datetime(2026, 12, 1, 8, 0))
+        mapa = para_web(r, *ESTACION_TIGRE)
+        p, t = mapa['proyeccion'], terminales()['tigre']
+        x = p['lado'] / 2 + (t['lon'] - p['lon']) * p['px_lon']
+        y = p['lado'] / 2 - (t['lat'] - p['lat']) * p['px_lat']
+        cuadro = ET.fromstring(mapa['svg']).findall('{http://www.w3.org/2000/svg}rect')[1]
+        self.assertAlmostEqual(float(cuadro.get('x')) + 6, x, delta=0.2)
+        self.assertAlmostEqual(float(cuadro.get('y')) + 6, y, delta=0.2)
 
     def test_sin_lanchas_no_hay_mapa(self):
         from mapa_lanchas import para_web, png

@@ -670,13 +670,14 @@ textarea:focus {
 }
 .aporte-alias-fila { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .aporte-alias-valor { font-size: 18px; color: var(--texto); font-weight: 700; }
-.btn-copiar {
+/* Botón chico secundario: "Copiar" del alias y las acciones de los muelles */
+.btn-copiar, .muelle-accion {
   background: var(--superficie); border: 1px solid var(--borde-fuerte);
   color: var(--texto); font-size: 13.5px; font-weight: 600; border-radius: 8px;
   padding: 6px 12px; cursor: pointer;
   transition: background 0.15s;
 }
-.btn-copiar:hover { background: var(--superficie-2); }
+.btn-copiar:hover, .muelle-accion:hover { background: var(--superficie-2); }
 .aporte-alias-nota { font-size: 13px; color: var(--texto-suave); margin-top: 6px; }
 
 /* ── Ventana de emergencias ── */
@@ -720,6 +721,83 @@ textarea:focus {
 .emerg-tarjeta--quemas     { --emerg-color: var(--emerg-quemas); }
 .emerg-tarjeta--policia    { --emerg-color: var(--emerg-policia); }
 .emerg-tarjeta--prefectura { --emerg-color: var(--emerg-prefectura); }
+
+/* ── Ventana "Mis muelles" (muelles favoritos) ── */
+.modal-card--muelles { max-width: 520px; }
+.muelles-mapa {
+  height: 300px;
+  margin-bottom: 10px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico);
+  overflow: hidden;
+  background: var(--superficie-2);
+  /* Los paneles de Leaflet tienen z-index propios: que no se salgan de la ventana */
+  position: relative;
+  z-index: 0;
+}
+@media (max-width: 767px) { .muelles-mapa { height: 260px; } }
+.muelles-acciones {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px;
+  margin-bottom: 12px;
+}
+.muelles-ayuda { flex: 1 1 200px; font-size: 13.5px; color: var(--texto-suave); line-height: 1.45; }
+.muelles-nuevo {
+  padding: 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radio-chico);
+  background: var(--superficie-2);
+}
+.muelles-nuevo .campo { margin-bottom: 10px; }
+.muelles-nuevo-botones { display: flex; gap: 8px; }
+.muelles-nuevo-botones .btn-enviar { flex: 1; padding: 11px; }
+.form-aviso--error { color: var(--peligro); }
+.muelles-vacio { font-size: 14px; color: var(--texto-tenue); }
+.muelles-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.muelles-lista li {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 6px 4px 4px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico);
+  background: var(--fondo);
+}
+.muelle-nombre {
+  flex: 1; min-width: 0;
+  padding: 8px 6px;
+  background: none; border: none;
+  color: var(--texto);
+  font-size: 15px; font-weight: 600;
+  text-align: left;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  cursor: pointer;
+}
+.muelle-accion { flex-shrink: 0; }
+.muelle-accion--borrar { color: var(--peligro); }
+.muelle-accion--borrar:hover { background: var(--peligro-suave); border-color: var(--peligro); }
+
+/* Cartelito al tocar un muelle guardado en el mapa: toma los colores del tema */
+.cartel-muelle .leaflet-popup-content-wrapper,
+.cartel-muelle .leaflet-popup-tip { background: var(--superficie); color: var(--texto); }
+.cartel-muelle .leaflet-popup-content { margin: 10px 12px; font-family: var(--fuente); }
+.cartel-muelle-nombre { display: block; margin-bottom: 8px; font-size: 15px; }
+.cartel-muelle-botones { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Alfiler de muelle: .icono-muelle en el mapa de la ventana (Leaflet) y
+   .alfiler-muelle en el de las respuestas (lo agrega el script al SVG del servidor) */
+.icono-muelle { background: none; border: none; }
+.icono-muelle svg { display: block; overflow: visible; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.4)); }
+.icono-muelle path, .alfiler-muelle path { fill: #e5484d; stroke: #ffffff; stroke-width: 2; }
+.icono-muelle circle, .alfiler-muelle circle { fill: #ffffff; }
+.icono-muelle--nuevo path { fill: #2f6fd0; }
+.alfiler-muelle text {
+  fill: #ffffff; font-family: sans-serif; font-size: 11px;
+  /* borde del color de las islas (ISLA en mapa_lanchas.py), como los otros nombres del mapa */
+  paint-order: stroke; stroke: #1c452f; stroke-width: 3px;
+}
+.leaflet-tooltip.etiqueta-muelle {
+  padding: 2px 7px;
+  font-family: var(--fuente); font-size: 13px; font-weight: 700;
+  color: #1e2a22;
+}
 
 /* ── Visor de imágenes (mareas, horarios, etc.) ── */
 .visor {

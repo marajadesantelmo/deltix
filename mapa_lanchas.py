@@ -51,8 +51,12 @@ def _cargar_vias():
     return _vias
 
 
-def dibujo(resultado, lat, lon, lado=600):
-    """Elementos del mapa en píxeles (de 0 a lado), o None si no hay lanchas para mostrar."""
+def dibujo(resultado, lat, lon, lado=600, marcar_centro=True):
+    """Elementos del mapa en píxeles (de 0 a lado), o None si no hay lanchas para mostrar.
+
+    marcar_centro: False cuando el centro es un muelle favorito y no la persona; la
+    web marca los muelles por su cuenta (ver proyeccion).
+    """
     pasadas = resultado.get('pasadas') or []
     if not pasadas:
         return None
@@ -124,7 +128,13 @@ def dibujo(resultado, lat, lon, lado=600):
             terms.append((pixel((x, y)), t['nombre'].replace('Muelle Isleño de ', 'Muelle de ')))
 
     return {'lado': lado, 'rios': rios, 'lineas': lineas, 'centro': pixel((0, 0)),
-            'radio_px': round(resultado['radio_m'] * escala, 1), 'terminales': terms}
+            'radio_px': round(resultado['radio_m'] * escala, 1), 'terminales': terms,
+            'marcar_centro': marcar_centro,
+            # Para pasar de grados a píxeles: x = lado/2 + (lon - centro) * px_lon,
+            # y = lado/2 - (lat - centro) * px_lat. La web la usa para dibujar los
+            # muelles favoritos, que no salen del dispositivo.
+            'proyeccion': {'lat': lat, 'lon': lon, 'lado': lado,
+                           'px_lat': round(ky * escala, 3), 'px_lon': round(kx * escala, 3)}}
 
 
 def leyenda(d):
@@ -159,17 +169,22 @@ def svg(d):
                       f'stroke-width="2"/><text x="{x + 10}" y="{y + 5}" font-size="15" fill="#ffffff" '
                       f'font-family="sans-serif" style="paint-order:stroke;stroke:{ISLA};stroke-width:4px">'
                       f'{html.escape(nombre)}</text>')
-    partes.append(f'<circle cx="{cx}" cy="{cy}" r="10" fill="#ffffff" stroke="{TINTA}" stroke-width="4"/>'
-                  f'<circle cx="{cx}" cy="{cy}" r="3.5" fill="{TINTA}"/></svg>')
+    if d['marcar_centro']:
+        partes.append(f'<circle cx="{cx}" cy="{cy}" r="10" fill="#ffffff" stroke="{TINTA}" stroke-width="4"/>'
+                      f'<circle cx="{cx}" cy="{cy}" r="3.5" fill="{TINTA}"/>')
+    partes.append('</svg>')
     return ''.join(partes)
 
 
-def para_web(resultado, lat, lon):
-    """{'svg', 'leyenda', 'atribucion'} para mostrar debajo de la respuesta, o None."""
-    d = dibujo(resultado, lat, lon)
+def para_web(resultado, lat, lon, marcar_centro=True):
+    """{'svg', 'leyenda', 'atribucion', 'proyeccion'} para mostrar debajo de la respuesta, o None.
+
+    marcar_centro: False si la consulta se hizo desde un muelle favorito.
+    """
+    d = dibujo(resultado, lat, lon, marcar_centro=marcar_centro)
     if d is None:
         return None
-    return {'svg': svg(d), 'leyenda': leyenda(d), 'atribucion': ATRIBUCION}
+    return {'svg': svg(d), 'leyenda': leyenda(d), 'atribucion': ATRIBUCION, 'proyeccion': d['proyeccion']}
 
 
 # ── PNG para Telegram ───────────────────────────────────────────────────────

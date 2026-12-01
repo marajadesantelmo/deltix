@@ -49,6 +49,7 @@
         <div class="menu-mas hidden" id="menu-mas" role="menu">
           <button class="menu-mas-item solo-movil" role="menuitem" onclick="cerrarMenuMas(); abrirModal('sugerencia')">💡 Sugerí algo</button>
           <button class="menu-mas-item solo-movil" role="menuitem" onclick="cerrarMenuMas(); abrirModal('aporte')">☕ Aportá a Deltix</button>
+          <button class="menu-mas-item" role="menuitem" onclick="cerrarMenuMas(); abrirMuelles()">{{ config_muelles.boton }}</button>
           <button class="menu-mas-item" role="menuitem" onclick="alternarTema()">
             <svg class="icono-luna" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
             <svg class="icono-sol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
@@ -230,6 +231,42 @@
     </div>
   </div>
 
+  <!-- Ventana: muelles favoritos. Se guardan solo en este navegador (ver "Muelles favoritos" en el script). -->
+  <div id="modal-muelles" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-muelles">
+    <div class="modal-card modal-card--muelles">
+      <div class="modal-cabecera">
+        <h2 class="modal-titulo" id="titulo-muelles">{{ config_muelles.boton }}</h2>
+        <button class="modal-cerrar" onclick="cerrarModal('muelles')" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <p class="modal-texto">
+        Marcá los muelles donde tomás la lancha: el de tu casa, el de amigos, un recreo.
+        En «Lanchas cerca de mí» vas a tener un botón para cada uno y ver qué colectivas pasan por ahí, sin usar el GPS.
+        Quedan guardados solo en este dispositivo.
+      </p>
+
+      <div class="muelles-mapa" id="muelles-mapa" aria-label="Mapa para marcar muelles"></div>
+      <div class="muelles-acciones">
+        <span class="muelles-ayuda">Tocá el mapa sobre el muelle o, si estás ahí, usá tu ubicación. Tocá un alfiler para borrarlo o cambiarle el nombre.</span>
+        <button class="qr-btn" type="button" onclick="muelleEnMiUbicacion()">📍 Usar mi ubicación</button>
+      </div>
+
+      <div id="muelles-nuevo" class="muelles-nuevo hidden">
+        <label class="campo-etiqueta" for="muelle-nombre">Nombre del muelle</label>
+        <input id="muelle-nombre" type="text" class="campo" maxlength="{{ config_muelles.largo_nombre }}" placeholder="Ej: Casa, Lo de Ana, Recreo" autocomplete="off">
+        <div class="muelles-nuevo-botones">
+          <button class="btn-enviar" type="button" onclick="guardarMuelleNuevo()">Guardar muelle</button>
+          <button class="muelle-accion" type="button" onclick="cancelarMuelleNuevo()">Cancelar</button>
+        </div>
+      </div>
+
+      <div id="muelles-aviso" class="form-aviso" role="status"></div>
+      <p class="muelles-vacio" id="muelles-vacio">Todavía no marcaste ningún muelle.</p>
+      <ul class="muelles-lista" id="muelles-lista"></ul>
+    </div>
+  </div>
+
   <!-- Visor de imágenes -->
   <div id="visor" class="visor hidden" role="dialog" aria-modal="true" aria-label="Imagen ampliada">
     <div class="visor-barra">
@@ -337,11 +374,13 @@
     function leerPreferencia(clave) {
       try { return localStorage.getItem(clave); } catch (e) { return null; }
     }
+    // Devuelve true si quedó guardado; false si el navegador no deja (modo privado, sin lugar)
     function guardarPreferencia(clave, valor) {
       try {
         if (valor === null) localStorage.removeItem(clave);
         else localStorage.setItem(clave, valor);
-      } catch (e) {}
+        return true;
+      } catch (e) { return false; }
     }
 
     // ── Tema claro / oscuro ────────────────────────────────────────────────────
@@ -580,16 +619,43 @@
       return html.split(/(<[^>]+>)/).map(parte => parte.startsWith('<') ? parte : enlazar(parte)).join('');
     }
 
+    // Botones de respuesta rápida que mandó el servidor con el último mensaje. Antes de
+    // "⭐ Mis muelles" van los de los muelles guardados; si los muelles cambian, la
+    // fila se vuelve a dibujar.
+    let chipsActuales = [];
     function clearQuickReplies() {
       document.querySelectorAll('.quick-replies').forEach(el => el.remove());
+      chipsActuales = [];
+    }
+    function botonRapido(label, sugerencia) {
+      const btn = document.createElement('button');
+      btn.className = 'qr-btn' + (sugerencia ? ' suggest-btn' : '');
+      btn.textContent = label;
+      btn.onclick = () => sendQuick(label);
+      return btn;
+    }
+    function filaDeChips(chips) {
+      const qrRow = document.createElement('div');
+      qrRow.className = 'quick-replies';
+      chips.forEach(label => {
+        if (label === CHIP_MIS_MUELLES) muelles.forEach(m => qrRow.appendChild(botonRapido(chipDeMuelle(m))));
+        qrRow.appendChild(botonRapido(label, label.includes('Suger')));
+      });
+      return qrRow;
+    }
+    function refrescarChips() {
+      const fila = document.querySelector('.quick-replies');
+      if (fila && chipsActuales.length) fila.replaceWith(filaDeChips(chipsActuales));
     }
 
     // Mapa de "Lanchas cerca de mí". El SVG lo arma el servidor (mapa_lanchas.py) con
     // números y colores fijos; los nombres de la leyenda van como texto, no como HTML.
-    function figuraMapa(mapa) {
+    // Encima se dibujan los muelles favoritos, que no salen del dispositivo.
+    function figuraMapa(mapa, muelleConsultado) {
       const fig = document.createElement('figure');
       fig.className = 'mapa-lanchas';
       fig.innerHTML = mapa.svg;
+      marcarMuellesEnMapa(fig.querySelector('svg'), mapa.proyeccion, muelleConsultado);
       const ley = document.createElement('figcaption');
       (mapa.leyenda || []).forEach(item => {
         const fila = document.createElement('span');
@@ -606,7 +672,8 @@
       return fig;
     }
 
-    function addMessage(role, text, images = [], quickReplies = [], footerText = '', note = '', mapa = null) {
+    function addMessage(role, text, images = [], quickReplies = [], footerText = '', note = '', mapa = null,
+                        muelleConsultado = null) {
       clearQuickReplies();
 
       const row = document.createElement('div');
@@ -628,7 +695,7 @@
         col.appendChild(bub);
       }
 
-      if (mapa && mapa.svg) col.appendChild(figuraMapa(mapa));
+      if (mapa && mapa.svg) col.appendChild(figuraMapa(mapa, muelleConsultado));
 
       images.forEach(src => {
         const img = document.createElement('img');
@@ -654,17 +721,8 @@
 
       // Respuestas rápidas debajo del mensaje del bot
       if (quickReplies.length > 0) {
-        const qrRow = document.createElement('div');
-        qrRow.className = 'quick-replies';
-        quickReplies.forEach(label => {
-          const btn = document.createElement('button');
-          const isSuggest = label.includes('Suger');
-          btn.className = 'qr-btn' + (isSuggest ? ' suggest-btn' : '');
-          btn.textContent = label;
-          btn.onclick = () => sendQuick(label);
-          qrRow.appendChild(btn);
-        });
-        messages.appendChild(qrRow);
+        chipsActuales = quickReplies;
+        messages.appendChild(filaDeChips(quickReplies));
       }
 
       if (note) {
@@ -712,7 +770,8 @@
         });
         const data = await res.json();
         removeTyping();
-        addMessage('bot', data.reply || '', data.images || [], data.quick_replies || [], data.footer_text || '', data.note || '', data.mapa || null);
+        addMessage('bot', data.reply || '', data.images || [], data.quick_replies || [], data.footer_text || '',
+                   data.note || '', data.mapa || null, extra.muelle || null);
       } catch {
         removeTyping();
         addMessage('bot', 'Error de conexión. Intentá de nuevo.');
@@ -728,9 +787,12 @@
     // "📏 Ampliar a 1 km" reusa la última si tiene menos de 10 minutos, con otro radio.
     // La ubicación viaja solo con estos mensajes y no se guarda en el teléfono; el
     // radio elegido sí, para la próxima consulta.
+    // "📌 <nombre>" consulta por un muelle favorito en vez de la ubicación; después,
+    // "📏 Ampliar" sigue con ese muelle hasta que se vuelva a usar el GPS.
     const CLAVE_RADIO_LANCHAS = 'deltix_radio_lanchas';
     let ultimaUbicacion = null;
-    const esBotonLanchasCerca = t => t.startsWith('📍') || t.startsWith('📏');
+    let ultimoMuelle = null;     // muelle de la última consulta, o null si fue con el GPS
+    const esBotonLanchasCerca = t => t.startsWith('📍') || t.startsWith('📏') || t.startsWith(PREFIJO_MUELLE);
 
     function radioDelBoton(texto) {
       const m = texto.match(/(\d+(?:[.,]\d+)?)\s*(km|m)\b/i);
@@ -741,21 +803,42 @@
     function datosDeUbicacion(u) {
       return { ubicacion: { lat: u.lat, lon: u.lon, precision_m: u.precision_m } };
     }
-    function pedirUbicacion() {
-      return new Promise(resolve => {
-        if (!navigator.geolocation) { resolve({ ubicacion_error: 'no_soportada' }); return; }
+    // Posición del GPS: { lat, lon, precision_m }. Si no se puede, la promesa falla con
+    // 'no_soportada', 'denegada', 'tiempo' o 'no_disponible' (los códigos que entiende
+    // el servidor). La usan "Lanchas cerca de mí" y la ventana de muelles.
+    function obtenerPosicion() {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) { reject('no_soportada'); return; }
         navigator.geolocation.getCurrentPosition(
-          p => {
-            ultimaUbicacion = { lat: p.coords.latitude, lon: p.coords.longitude,
-                                precision_m: Math.round(p.coords.accuracy), cuando: Date.now() };
-            resolve(datosDeUbicacion(ultimaUbicacion));
-          },
-          e => resolve({ ubicacion_error: e.code === 1 ? 'denegada' : e.code === 3 ? 'tiempo' : 'no_disponible' }),
+          p => resolve({ lat: p.coords.latitude, lon: p.coords.longitude, precision_m: Math.round(p.coords.accuracy) }),
+          e => reject(e.code === 1 ? 'denegada' : e.code === 3 ? 'tiempo' : 'no_disponible'),
           { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
       });
     }
+    function pedirUbicacion() {
+      return obtenerPosicion().then(
+        u => {
+          ultimaUbicacion = Object.assign(u, { cuando: Date.now() });
+          return datosDeUbicacion(u);
+        },
+        error => ({ ubicacion_error: error }));
+    }
+    function datosDeMuelle(m) {
+      return { muelle: { nombre: m.nombre, lat: m.lat, lon: m.lon } };
+    }
     function datosLanchasCerca(texto) {
+      // Desde un muelle: el radio de los muelles (200 m, lo pone el servidor), no el
+      // que se guardó para el GPS, o el del botón "Ampliar". El nombre del muelle no
+      // se lee como radio ("Km 12").
+      if (texto.startsWith(PREFIJO_MUELLE)) {
+        ultimoMuelle = muelleDelChip(texto);
+        return Promise.resolve(ultimoMuelle ? datosDeMuelle(ultimoMuelle) : {});
+      }
       let radio = radioDelBoton(texto);
+      if (texto.startsWith('📏') && ultimoMuelle) {
+        return Promise.resolve(Object.assign(datosDeMuelle(ultimoMuelle), radio ? { radio_m: radio } : {}));
+      }
+      ultimoMuelle = null;
       if (radio) guardarPreferencia(CLAVE_RADIO_LANCHAS, String(radio));
       else radio = parseInt(leerPreferencia(CLAVE_RADIO_LANCHAS), 10) || null;
       const reciente = ultimaUbicacion && Date.now() - ultimaUbicacion.cuando < 10 * 60000;
@@ -765,7 +848,317 @@
       return ubicacion.then(datos => radio ? Object.assign(datos, { radio_m: radio }) : datos);
     }
 
+    // ── Muelles favoritos ──────────────────────────────────────────────────────
+    // La persona marca en un mapa los muelles donde toma la lancha y quedan guardados
+    // en este navegador (localStorage y no cookies: así no viajan al servidor con cada
+    // pedido). Un muelle sale del dispositivo solo cuando se consulta por él con su
+    // botón "📌 <nombre>". Si el navegador no deja guardar (modo privado), sirven
+    // mientras la página siga abierta.
+    const CONFIG_MUELLES = {{ config_muelles|tojson }};   // de web_app.py, que las usa igual
+    const PREFIJO_MUELLE = CONFIG_MUELLES.prefijo + ' ';
+    const CHIP_MIS_MUELLES = CONFIG_MUELLES.boton;
+    const LARGO_NOMBRE_MUELLE = CONFIG_MUELLES.largo_nombre;
+    const CLAVE_MUELLES = 'deltix_muelles';
+    const MAX_MUELLES = 8;
+    const redondear = x => Math.round(x * 1e6) / 1e6;
+    const normalizarNombre = t => (t || '').replace(/\s+/g, ' ').trim().slice(0, LARGO_NOMBRE_MUELLE);
+
+    function leerMuelles() {
+      try {
+        const lista = JSON.parse(leerPreferencia(CLAVE_MUELLES) || '[]');
+        if (!Array.isArray(lista)) return [];
+        return lista
+          .filter(m => m && typeof m.nombre === 'string' && Number.isFinite(m.lat) && Number.isFinite(m.lon))
+          .map(m => ({ nombre: normalizarNombre(m.nombre), lat: m.lat, lon: m.lon }))
+          .filter(m => m.nombre)
+          .slice(0, MAX_MUELLES);
+      } catch (e) { return []; }
+    }
+    let muelles = leerMuelles();
+
+    const guardarMuelles = () => guardarPreferencia(CLAVE_MUELLES, muelles.length ? JSON.stringify(muelles) : null);
+    const chipDeMuelle = m => PREFIJO_MUELLE + m.nombre;
+    const muelleDelChip = texto => muelles.find(m => chipDeMuelle(m) === texto) || null;
+    const nombreOcupado = (nombre, salvo) =>
+      muelles.some(m => m !== salvo && m.nombre.toLowerCase() === nombre.toLowerCase());
+
+    // Otra pestaña cambió los muelles
+    window.addEventListener('storage', e => {
+      if (e.key !== CLAVE_MUELLES) return;
+      muelles = leerMuelles();
+      actualizarMuelles();
+    });
+    function actualizarMuelles() {
+      mostrarListaMuelles();
+      dibujarMuellesEnMapa();
+      refrescarChips();
+    }
+
+    // Alfiler con la punta en (0, 0): el mismo dibujo en el mapa de la respuesta y en
+    // el de la ventana. Los colores están en deltix.css (.alfiler-muelle, .icono-muelle).
+    const NS_SVG = 'http://www.w3.org/2000/svg';
+    const ALFILER = 'M0 0C-6-8-10-11-10-17a10 10 0 1 1 20 0c0 6-4 9-10 17z';
+    function nodoSvg(tipo, atributos) {
+      const n = document.createElementNS(NS_SVG, tipo);
+      for (const k in atributos) n.setAttribute(k, atributos[k]);
+      return n;
+    }
+    // Dibuja los muelles que caen dentro del mapa de la respuesta. P es la proyección
+    // que manda el servidor (mapa_lanchas.py); consultado, el muelle de la consulta
+    // (puede no estar más entre los guardados).
+    function marcarMuellesEnMapa(svg, P, consultado) {
+      if (!svg || !P) return;
+      const lista = muelles.slice();
+      if (consultado && !lista.some(m => m.lat === consultado.lat && m.lon === consultado.lon)) lista.push(consultado);
+      lista.forEach(m => {
+        const x = P.lado / 2 + (m.lon - P.lon) * P.px_lon;
+        const y = P.lado / 2 - (m.lat - P.lat) * P.px_lat;
+        if (x < 0 || x > P.lado || y < 0 || y > P.lado) return;
+        const g = nodoSvg('g', { class: 'alfiler-muelle', transform: `translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(1.4)` });
+        g.appendChild(nodoSvg('path', { d: ALFILER }));
+        g.appendChild(nodoSvg('circle', { cy: -17, r: 3.6 }));
+        const aLaIzquierda = x > P.lado * 0.6;      // que el nombre no se salga del mapa
+        const nombre = nodoSvg('text', { x: aLaIzquierda ? -13 : 13, y: -13, 'text-anchor': aLaIzquierda ? 'end' : 'start' });
+        nombre.textContent = m.nombre;
+        g.appendChild(nombre);
+        svg.appendChild(g);
+      });
+    }
+
+    // ── Ventana "⭐ Mis muelles" ────────────────────────────────────────────────
+    // El mapa es Leaflet con los mosaicos de OpenStreetMap. Se carga recién al abrir
+    // la ventana, así no pesa en la página; si no carga (sin conexión), un muelle se
+    // puede guardar igual con la ubicación del GPS.
+    const LEAFLET = 'https://unpkg.com/leaflet@1.9.4/dist/';
+    const CENTRO_DELTA = [-34.36, -58.62];      // entre Tigre y el Paraná de las Palmas
+    let cargaLeaflet = null, mapaMuelles = null, capaMuelles = null, marcaNueva = null, muelleNuevo = null;
+
+    function cargarArchivoLeaflet(tipo, archivo, integridad) {
+      return new Promise((resolve, reject) => {
+        const el = document.createElement(tipo);
+        if (tipo === 'link') { el.rel = 'stylesheet'; el.href = LEAFLET + archivo; }
+        else el.src = LEAFLET + archivo;
+        el.integrity = integridad;
+        el.crossOrigin = '';
+        el.onload = resolve;
+        el.onerror = () => { el.remove(); reject(new Error(archivo)); };
+        document.head.appendChild(el);
+      });
+    }
+    function cargarLeaflet() {
+      if (!cargaLeaflet) {
+        cargaLeaflet = Promise.all([
+          cargarArchivoLeaflet('link', 'leaflet.css', 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='),
+          cargarArchivoLeaflet('script', 'leaflet.js', 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='),
+        ]).catch(e => { cargaLeaflet = null; throw e; });
+      }
+      return cargaLeaflet;
+    }
+
+    // Dos íconos (guardado y nuevo), creados una vez y compartidos por todas las marcas
+    const iconosMuelle = {};
+    function iconoMuelle(nuevo) {
+      if (!iconosMuelle[nuevo]) {
+        iconosMuelle[nuevo] = L.divIcon({
+          className: 'icono-muelle' + (nuevo ? ' icono-muelle--nuevo' : ''),
+          html: `<svg viewBox="-12 -30 24 32" width="26" height="34" aria-hidden="true"><path d="${ALFILER}"/><circle cy="-17" r="3.6"/></svg>`,
+          iconSize: [26, 34], iconAnchor: [13, 32], tooltipAnchor: [8, -18],
+        });
+      }
+      return iconosMuelle[nuevo];
+    }
+
+    async function abrirMuelles() {
+      abrirModal('muelles');
+      cancelarMuelleNuevo();
+      avisoMuelles('');
+      mostrarListaMuelles();
+      const caja = document.getElementById('muelles-mapa');
+      try {
+        await cargarLeaflet();
+      } catch (e) {
+        caja.classList.add('hidden');
+        avisoMuelles('No se pudo cargar el mapa (¿sin conexión?). Si estás en el muelle, guardalo con «Usar mi ubicación».', true);
+        return;
+      }
+      caja.classList.remove('hidden');
+      if (!mapaMuelles) {
+        // Los cartelitos de los muelles los cierra el toque en el mapa de acá abajo, que
+        // así sabe si ese toque era para cerrar uno o para marcar un muelle nuevo.
+        mapaMuelles = L.map(caja, { closePopupOnClick: false }).setView(CENTRO_DELTA, 11);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+        }).addTo(mapaMuelles);
+        capaMuelles = L.layerGroup().addTo(mapaMuelles);
+        let cartelAbierto = false;
+        mapaMuelles.on('popupopen', () => { cartelAbierto = true; });
+        mapaMuelles.on('popupclose', () => { cartelAbierto = false; });
+        mapaMuelles.on('click', e => {
+          if (cartelAbierto) mapaMuelles.closePopup();
+          else ponerMarcaNueva(e.latlng.lat, e.latlng.lng);
+        });
+      }
+      mapaMuelles.invalidateSize();     // la ventana recién apareció: el mapa vuelve a medir su lugar
+      dibujarMuellesEnMapa();
+      if (muelles.length === 1) mapaMuelles.setView([muelles[0].lat, muelles[0].lon], 15);
+      else if (muelles.length > 1) {
+        mapaMuelles.fitBounds(muelles.map(m => [m.lat, m.lon]), { padding: [40, 40], maxZoom: 15 });
+      }
+    }
+
+    function dibujarMuellesEnMapa() {
+      if (!mapaMuelles) return;
+      capaMuelles.clearLayers();
+      muelles.forEach(m => {
+        const marca = L.marker([m.lat, m.lon], { icon: iconoMuelle(false), draggable: true, title: m.nombre })
+          .bindTooltip(escHtml(m.nombre), { permanent: true, direction: 'right', className: 'etiqueta-muelle' })
+          .bindPopup(() => cartelMuelle(m), { className: 'cartel-muelle', minWidth: 290 })
+          .addTo(capaMuelles);
+        // Arrastrar un muelle guardado corrige dónde está
+        marca.on('dragend', () => {
+          const p = marca.getLatLng();
+          m.lat = redondear(p.lat);
+          m.lon = redondear(p.lng);
+          avisoGuardado(`Moviste «${m.nombre}».`);
+        });
+      });
+    }
+
+    // Cartelito que se abre al tocar el alfiler de un muelle guardado
+    function cartelMuelle(m) {
+      const caja = document.createElement('div');
+      const nombre = document.createElement('strong');
+      nombre.className = 'cartel-muelle-nombre';
+      nombre.textContent = chipDeMuelle(m);
+      const botones = document.createElement('div');
+      botones.className = 'cartel-muelle-botones';
+      botones.append(...accionesDeMuelle(m, '✏️ Nombre'));
+      caja.append(nombre, botones);
+      return caja;
+    }
+
+    function ponerMarcaNueva(lat, lon, zoom) {
+      if (muelles.length >= MAX_MUELLES) {
+        avisoMuelles(`Ya tenés ${MAX_MUELLES} muelles: borrá alguno para marcar otro.`, true);
+        return;
+      }
+      muelleNuevo = { lat, lon };
+      if (mapaMuelles) {
+        if (!marcaNueva) {
+          marcaNueva = L.marker([lat, lon], { icon: iconoMuelle(true), draggable: true, zIndexOffset: 1000 })
+            .addTo(mapaMuelles);
+          marcaNueva.on('dragend', () => {
+            const p = marcaNueva.getLatLng();
+            muelleNuevo = { lat: p.lat, lon: p.lng };
+          });
+        } else {
+          marcaNueva.setLatLng([lat, lon]);
+        }
+        if (zoom) mapaMuelles.setView([lat, lon], Math.max(mapaMuelles.getZoom(), zoom));
+      }
+      document.getElementById('muelles-nuevo').classList.remove('hidden');
+      if (!isTouchDevice()) document.getElementById('muelle-nombre').focus();
+    }
+    function cancelarMuelleNuevo() {
+      muelleNuevo = null;
+      if (marcaNueva) { marcaNueva.remove(); marcaNueva = null; }
+      document.getElementById('muelles-nuevo').classList.add('hidden');
+      document.getElementById('muelle-nombre').value = '';
+    }
+    function guardarMuelleNuevo() {
+      if (!muelleNuevo) return;
+      const campo = document.getElementById('muelle-nombre');
+      const nombre = normalizarNombre(campo.value);
+      if (!nombre) { avisoMuelles('Ponele un nombre al muelle.', true); campo.focus(); return; }
+      if (nombreOcupado(nombre)) { avisoMuelles('Ya tenés un muelle con ese nombre.', true); campo.focus(); return; }
+      muelles.push({ nombre, lat: redondear(muelleNuevo.lat), lon: redondear(muelleNuevo.lon) });
+      cancelarMuelleNuevo();
+      avisoGuardado(`Listo: en «Lanchas cerca de mí» vas a ver el botón «${chipDeMuelle({ nombre })}».`);
+      actualizarMuelles();
+    }
+    document.getElementById('muelle-nombre').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); guardarMuelleNuevo(); }
+    });
+
+    function muelleEnMiUbicacion() {
+      avisoMuelles('Buscando tu ubicación…');
+      obtenerPosicion().then(
+        u => {
+          const ajuste = mapaMuelles ? ' Si hace falta, arrastrá el alfiler azul hasta el muelle.' : '';
+          avisoMuelles((u.precision_m > 100 ? `Tu ubicación es aproximada (±${u.precision_m} m).` : 'Ubicación encontrada.') +
+                       ajuste + ' Ponele un nombre y guardalo.');
+          ponerMarcaNueva(u.lat, u.lon, 16);
+        },
+        error => {
+          const motivo = { denegada: 'No tengo permiso para ver tu ubicación',
+                           no_soportada: 'Este navegador no me deja ver la ubicación' }[error]
+                         || 'No pude obtener tu ubicación';
+          avisoMuelles(motivo + ': marcá el muelle tocando el mapa.', true);
+        });
+    }
+
+    function botonMuelle(clase, texto, alTocar, etiqueta) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = clase;
+      b.textContent = texto;
+      b.onclick = alTocar;
+      if (etiqueta) { b.setAttribute('aria-label', etiqueta); b.title = etiqueta; }
+      return b;
+    }
+    // Acciones sobre un muelle guardado, en la lista y en el cartelito del mapa
+    function accionesDeMuelle(m, textoRenombrar) {
+      return [
+        botonMuelle('muelle-accion', '🛥️ Lanchas', () => { cerrarModal('muelles'); sendQuick(chipDeMuelle(m)); }),
+        botonMuelle('muelle-accion', textoRenombrar, () => renombrarMuelle(m), 'Cambiar el nombre de ' + m.nombre),
+        botonMuelle('muelle-accion muelle-accion--borrar', '🗑️ Borrar', () => borrarMuelle(m), 'Borrar ' + m.nombre),
+      ];
+    }
+    function mostrarListaMuelles() {
+      const lista = document.getElementById('muelles-lista');
+      lista.textContent = '';
+      document.getElementById('muelles-vacio').classList.toggle('hidden', muelles.length > 0);
+      muelles.forEach(m => {
+        const fila = document.createElement('li');
+        fila.append(
+          botonMuelle('muelle-nombre', chipDeMuelle(m), () => mapaMuelles && mapaMuelles.setView([m.lat, m.lon], 16),
+                      'Ver ' + m.nombre + ' en el mapa'),
+          ...accionesDeMuelle(m, '✏️'),
+        );
+        lista.appendChild(fila);
+      });
+    }
+    function renombrarMuelle(m) {
+      const nombre = normalizarNombre(prompt('Nuevo nombre del muelle:', m.nombre));
+      if (!nombre || nombre === m.nombre) return;
+      if (nombreOcupado(nombre, m)) { avisoMuelles('Ya tenés un muelle con ese nombre.', true); return; }
+      m.nombre = nombre;
+      avisoGuardado(`Ahora se llama «${nombre}».`);
+      actualizarMuelles();
+    }
+    function borrarMuelle(m) {
+      if (!confirm(`¿Borrar el muelle «${m.nombre}»?`)) return;
+      muelles = muelles.filter(x => x !== m);
+      avisoGuardado(`Borraste «${m.nombre}».`);
+      actualizarMuelles();
+    }
+    function avisoMuelles(texto, error) {
+      const aviso = document.getElementById('muelles-aviso');
+      aviso.textContent = texto;
+      aviso.classList.toggle('form-aviso--error', !!error);
+    }
+    function avisoGuardado(texto) {
+      if (guardarMuelles()) avisoMuelles(texto);
+      else avisoMuelles('Este navegador no deja guardar datos (¿modo privado?): ' +
+                        'los muelles se van a olvidar al cerrar la página.', true);
+    }
+
     function sendQuick(text) {
+      if (text === CHIP_MIS_MUELLES) {     // abre la ventana; no es un mensaje para el bot
+        abrirMuelles();
+        return;
+      }
       if (esBotonLanchasCerca(text)) {
         input.value = text;
         if (isTouchDevice()) input.blur();

@@ -318,6 +318,10 @@ def distancia_texto(metros):
 # ── Radio de búsqueda, botones y pedidos escritos (los usan la web y Telegram) ──
 
 RADIOS = [600, 1000, 2000, 3000]          # los que ofrecen los botones de ampliar
+# Muelles favoritos (solo en la web). Desde un muelle se busca más cerca: el muelle
+# está sobre el río, y con 600 m entran lanchas que pasan por otro río o arroyo.
+RADIO_MUELLE_M = 200
+BOTON_MIS_MUELLES = "⭐ Mis muelles"       # abre la ventana donde se marcan
 VIGENCIA_UBICACION_MIN = 10               # "Ampliar" reusa la ubicación si no es más vieja
 PRECISION_A_AVISAR_M = 300                # GPS con más margen que esto: se avisa
 _RADIO_EN_TEXTO_RE = re.compile(r'(\d+(?:[.,]\d+)?)\s*(km|m)\b')
@@ -344,12 +348,15 @@ def radio_en_texto(texto):
     return int(valor) if 100 <= valor <= 5000 else None
 
 
-def botones_radio(radio, hay_recorridos):
-    """Botones para cambiar el radio después de una respuesta."""
+def botones_radio(radio, hay_recorridos, base=RADIO_M):
+    """Botones para cambiar el radio después de una respuesta.
+
+    base: el radio de partida, al que vuelve "Volver a" (RADIO_MUELLE_M desde un muelle).
+    """
     siguiente = next((x for x in RADIOS if x > radio), None)
     botones = [f"📏 Ampliar a {radio_texto(siguiente)}"] if siguiente else []
-    if hay_recorridos and radio > RADIO_M:
-        botones.append(f"📏 Volver a {radio_texto(RADIO_M)}")
+    if hay_recorridos and radio > base:
+        botones.append(f"📏 Volver a {radio_texto(base)}")
     return botones
 
 
@@ -372,13 +379,22 @@ def texto_proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M):
     return texto_de_resultado(proximas_lanchas(lat, lon, momento=momento, cantidad=cantidad, radio_m=radio_m))
 
 
-def texto_de_resultado(r):
-    """Arma la respuesta a partir de lo que devolvió proximas_lanchas()."""
+def texto_de_resultado(r, muelle=None):
+    """Arma la respuesta a partir de lo que devolvió proximas_lanchas().
+
+    muelle: nombre del muelle favorito cuando la consulta se hizo desde uno de los
+    muelles que la persona guardó en la web, en vez de desde su ubicación.
+    """
     dia = r['dia']
     cuando = f"{NOMBRE_DIA[r['momento'].weekday()]} {r['momento']:%d/%m %H:%M}"
     if dia['feriado']:
         cuando += f" · feriado ({dia['feriado']}): horarios de domingo"
 
+    if r['rio'] is None and muelle:
+        return ("🛥️ No encontré recorridos de lanchas colectivas a menos de "
+                f"{distancia_texto(r['radio_m'])} de tu muelle «{muelle}».\n"
+                f"Fijate en «{BOTON_MIS_MUELLES}» que esté marcado sobre la orilla del río, "
+                "o mirá los horarios completos de cada línea.")
     if r['rio'] is None:
         return ("🛥️ No encontré recorridos de lanchas colectivas a menos de "
                 f"{distancia_texto(r['radio_m'])} de tu ubicación.\n"
@@ -387,6 +403,9 @@ def texto_de_resultado(r):
     if r['terminal']:
         nombre = _cargar()['horarios']['terminales'][r['terminal']]['nombre']
         encabezado = f"🛥️ Próximas lanchas en {nombre}"
+    elif muelle:
+        encabezado = (f"🛥️ Próximas lanchas por tu muelle «{muelle}» · {r['rio']} "
+                      f"(a {distancia_texto(r['distancia_m'])})")
     else:
         encabezado = f"🛥️ Próximas lanchas cerca de vos · {r['rio']} (a {distancia_texto(r['distancia_m'])})"
     lineas = [encabezado, f"📅 {cuando}", ""]

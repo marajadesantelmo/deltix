@@ -20,7 +20,8 @@ from openai import OpenAI
 
 from interislena_museo import texto_museo
 from tarifas_colectivas import texto_tarifas
-from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, aviso_precision, botones_radio,
+from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, RADIO_MUELLE_M, BOTON_MIS_MUELLES as CHIP_MIS_MUELLES,
+                              aviso_precision, botones_radio,
                               pide_lanchas_cerca, proximas_lanchas, radio_en_texto,
                               texto_de_resultado)
 from mapa_lanchas import para_web as mapa_para_web
@@ -1068,7 +1069,7 @@ def handle_colectivas_flow(user_input):
     if any(k in text for k in KEYWORDS_NORM["colectivas"]) and not _is_taxiflete(text):
         session['col'] = {'step': 'linea'}
         session.modified = True
-        _chips = [CHIP_LANCHAS_CERCA, "Jilguero", "Interisleña", "Líneas Delta", "💲 Tarifas"]
+        _chips = [CHIP_LANCHAS_CERCA, CHIP_MIS_MUELLES, "Jilguero", "Interisleña", "Líneas Delta", "💲 Tarifas"]
         # El atajo a la última consulta va primero: para el que viaja siempre por el
         # mismo lado, es la respuesta en un tap en vez de tres.
         _atajo = _chip_ultima_consulta()
@@ -1105,8 +1106,23 @@ def handle_colectivas_flow(user_input):
 # hubo una consulta y con qué radio, no dónde estaba la persona.
 # Los radios, los botones de ampliar y el aviso de GPS impreciso están en
 # proximas_lanchas.py, compartidos con el bot de Telegram.
+#
+# Muelles favoritos: la persona los marca en la ventana "⭐ Mis muelles" y quedan
+# guardados solo en su navegador (localStorage, no en cookies: así no viajan con
+# cada pedido). Donde el servidor pone el botón "⭐ Mis muelles", la página agrega
+# antes uno "📌 <nombre>" por muelle; al tocarlo manda ese muelle en vez de la
+# ubicación del GPS y la respuesta es la de ese punto, con un radio más chico
+# (RADIO_MUELLE_M) para que salgan solo las lanchas que pasan por el muelle. Ni el
+# nombre ni el lugar del muelle van al log. Las constantes de los muelles le llegan
+# a la página desde acá (ver CONFIG_MUELLES).
 CHIP_LANCHAS_CERCA = "📍 Lanchas cerca de mí"
 CHIP_LANCHAS_ACTUALIZAR = "📍 Actualizar"
+PREFIJO_MUELLE = "📌"
+LARGO_NOMBRE_MUELLE = 30
+CONFIG_MUELLES = {'prefijo': PREFIJO_MUELLE, 'boton': CHIP_MIS_MUELLES, 'largo_nombre': LARGO_NOMBRE_MUELLE}
+# Cierre de todas las respuestas de "Lanchas cerca"
+_CHIPS_FINALES_LANCHAS = [CHIP_MIS_MUELLES, "Horarios de colectivas"]
+_LANCHAS_CON_MUELLES = f"\nTambién podés consultar por un muelle guardado en «{CHIP_MIS_MUELLES}», sin usar el GPS."
 _LANCHAS_SIN_UBICACION = {
     'denegada': ("No tengo permiso para ver tu ubicación 📍\n"
                  "Para darlo, tocá el candado (o los ajustes del sitio) al lado de la dirección, "
@@ -1121,30 +1137,54 @@ _LANCHAS_SIN_UBICACION = {
 
 def _pide_lanchas_cerca(texto):
     t = texto.strip()
-    return t.startswith(('📍', '📏')) or pide_lanchas_cerca(t)
+    return t.startswith(('📍', '📏', PREFIJO_MUELLE)) or pide_lanchas_cerca(t)
+
+
+def _nombra_muelle(texto):
+    """True si el mensaje es el botón de un muelle favorito ("📌 Casa")."""
+    return texto.strip().startswith(PREFIJO_MUELLE)
 
 
 def _es_numero(x):
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
+def _coordenadas(punto):
+    """(lat, lon) si punto es un dict con una latitud y una longitud válidas, o None."""
+    if not isinstance(punto, dict):
+        return None
+    lat, lon = punto.get('lat'), punto.get('lon')
+    if _es_numero(lat) and _es_numero(lon) and -90 <= lat <= 90 and -180 <= lon <= 180:
+        return lat, lon
+    return None
+
+
 def _ubicacion_del_dispositivo(dispositivo):
     """(lat, lon, precisión en metros o None) si la web mandó una ubicación válida."""
     u = dispositivo.get('ubicacion')
-    if not isinstance(u, dict):
+    coordenadas = _coordenadas(u)
+    if coordenadas is None:
         return None
-    lat, lon, precision = u.get('lat'), u.get('lon'), u.get('precision_m')
-    if not (_es_numero(lat) and _es_numero(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
-        return None
-    return lat, lon, round(precision) if _es_numero(precision) and precision >= 0 else None
+    precision = u.get('precision_m')
+    return (*coordenadas, round(precision) if _es_numero(precision) and precision >= 0 else None)
 
 
-def _radio_pedido(dispositivo, texto):
+def _muelle_del_dispositivo(dispositivo):
+    """(nombre, lat, lon) del muelle favorito que mandó la web, o None."""
+    m = dispositivo.get('muelle')
+    coordenadas = _coordenadas(m)
+    nombre = m.get('nombre') if coordenadas else None
+    if not isinstance(nombre, str) or not nombre.strip():
+        return None
+    return (' '.join(nombre.split())[:LARGO_NOMBRE_MUELLE], *coordenadas)
+
+
+def _radio_pedido(dispositivo, texto, por_defecto=RADIO_LANCHAS):
     """Radio de búsqueda: el que manda la web, el del botón tocado o el de siempre."""
     radio = dispositivo.get('radio_m')
     if _es_numero(radio) and 100 <= radio <= 5000:
         return int(radio)
-    return radio_en_texto(texto) or RADIO_LANCHAS
+    return radio_en_texto(texto) or por_defecto
 
 
 def _momento_del_dispositivo(dispositivo):
@@ -1160,35 +1200,56 @@ def _momento_del_dispositivo(dispositivo):
 
 
 def handle_lanchas_cerca(user_input, dispositivo):
-    """Próximas lanchas que pasan cerca de la ubicación del dispositivo. Retorna dict o None."""
+    """Próximas lanchas que pasan cerca de la ubicación del dispositivo o de un muelle
+    favorito. Retorna dict o None; su "registro" va al log en lugar de la respuesta.
+    """
     if not _pide_lanchas_cerca(user_input):
         return None
     session.pop('col', None)          # sale del flujo guiado de colectivas, si estaba en uno
     session.modified = True
     dispositivo = dispositivo if isinstance(dispositivo, dict) else {}
-    ubicacion = _ubicacion_del_dispositivo(dispositivo)
-    if ubicacion is None:
-        error = dispositivo.get('ubicacion_error')
-        reply = _LANCHAS_SIN_UBICACION.get(error) or (
-            "Para buscar las lanchas que pasan cerca de vos necesito tu ubicación: tocá "
-            f"«{CHIP_LANCHAS_CERCA}» y permití el acceso cuando el navegador lo pida. "
-            "La uso solo para esta respuesta y no la guardo.")
-        return {"reply": reply, "images": [], "quick_replies": [CHIP_LANCHAS_CERCA, "Horarios de colectivas"],
-                "registro": f"[lanchas cerca · sin ubicación: {error or 'no la mandó'}]"}
+    nombra_muelle = _nombra_muelle(user_input)
+    muelle = _muelle_del_dispositivo(dispositivo)
+    if muelle:
+        nombre_muelle, lat, lon = muelle
+        precision = None
+    elif nombra_muelle:
+        return {"reply": ("No encuentro ese muelle entre los guardados en este dispositivo. "
+                          f"Marcalo en «{CHIP_MIS_MUELLES}» o buscá las lanchas cerca de vos con el GPS."),
+                "images": [], "quick_replies": [CHIP_LANCHAS_CERCA] + _CHIPS_FINALES_LANCHAS,
+                "registro": "[lanchas cerca · muelle favorito que no está guardado]"}
+    else:
+        ubicacion = _ubicacion_del_dispositivo(dispositivo)
+        if ubicacion is None:
+            error = dispositivo.get('ubicacion_error')
+            reply = _LANCHAS_SIN_UBICACION.get(error) or (
+                "Para buscar las lanchas que pasan cerca de vos necesito tu ubicación: tocá "
+                f"«{CHIP_LANCHAS_CERCA}» y permití el acceso cuando el navegador lo pida. "
+                "La uso solo para esta respuesta y no la guardo.")
+            return {"reply": reply + _LANCHAS_CON_MUELLES, "images": [],
+                    "quick_replies": [CHIP_LANCHAS_CERCA] + _CHIPS_FINALES_LANCHAS,
+                    "registro": f"[lanchas cerca · sin ubicación: {error or 'no la mandó'}]"}
+        nombre_muelle = None
+        lat, lon, precision = ubicacion
 
-    lat, lon, precision = ubicacion
-    radio = _radio_pedido(dispositivo, user_input)
+    # Desde un muelle el radio de partida es más chico y "Ampliar"/"Volver" vuelven a
+    # él. En "📌 Casa 2 km", "2 km" es parte del nombre del muelle, no el radio.
+    base = RADIO_MUELLE_M if nombre_muelle else RADIO_LANCHAS
+    radio = _radio_pedido(dispositivo, '' if nombra_muelle else user_input, base)
     r = proximas_lanchas(lat, lon, momento=_momento_del_dispositivo(dispositivo), radio_m=radio)
-    reply = texto_de_resultado(r) + aviso_precision(precision)
-    chips = botones_radio(radio, r['rio'] is not None)
-    if r['rio'] is not None:
+    reply = texto_de_resultado(r, muelle=nombre_muelle) + aviso_precision(precision)
+    chips = botones_radio(radio, r['rio'] is not None, base=base)
+    if nombre_muelle:
+        chips.append(CHIP_LANCHAS_CERCA)          # la alternativa: buscar con el GPS
+    elif r['rio'] is not None:
         chips.append(CHIP_LANCHAS_ACTUALIZAR)
-    chips.append("Horarios de colectivas")
-    resp = {"reply": reply, "images": [], "quick_replies": chips,
-            "registro": f"[lanchas cerca · radio {radio} m · {len(r['pasadas'])} lanchas]"}
+    desde = "muelle favorito · " if nombre_muelle else ""
+    resp = {"reply": reply, "images": [], "quick_replies": chips + _CHIPS_FINALES_LANCHAS,
+            "registro": f"[lanchas cerca · {desde}radio {radio} m · {len(r['pasadas'])} lanchas]"}
     # El mapa va debajo del texto; si algo falla al dibujarlo, la respuesta sale igual.
+    # Desde un muelle no se marca el centro: la página dibuja sus muelles encima.
     try:
-        mapa = mapa_para_web(r, lat, lon)
+        mapa = mapa_para_web(r, lat, lon, marcar_centro=nombre_muelle is None)
     except Exception as e:
         print(f"[lanchas cerca] no se pudo dibujar el mapa: {e}")
         mapa = None
@@ -1538,7 +1599,7 @@ def index():
     # La fecha de modificación del CSS va en su URL (?v=...): el service worker lo guarda
     # en caché, y así cada cambio del archivo se descarga de nuevo en vez de usar la copia vieja.
     css_v = int(os.path.getmtime(os.path.join(BASE_DIR, 'static', 'deltix.css')))
-    resp = make_response(render_template('index.html', css_v=css_v))
+    resp = make_response(render_template('index.html', css_v=css_v, config_muelles=CONFIG_MUELLES))
     resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
     resp.headers['Pragma'] = 'no-cache'
     resp.headers['Expires'] = '0'
@@ -1625,12 +1686,13 @@ def chat():
 
     # Lanchas cerca: va antes de los flujos porque necesita la ubicación que manda
     # la web. Al log va un resumen sin la ubicación (la respuesta dice el río y a
-    # cuántos metros está la persona).
+    # cuántos metros está la persona) ni el nombre del muelle favorito.
     resp = handle_lanchas_cerca(user_message, data.get('dispositivo'))
     if resp:
         registro = resp.pop("registro")
+        mensaje = f"{PREFIJO_MUELLE} (muelle favorito)" if _nombra_muelle(user_message) else user_message
         _history_add(user_message, resp["reply"])
-        log_interaction(user_message, registro, "colectivas", None, resp.get("quick_replies"))
+        log_interaction(mensaje, registro, "colectivas", None, resp.get("quick_replies"))
         return jsonify(resp)
 
     # Multi-step flows (order matters)
