@@ -671,6 +671,29 @@
       fig.appendChild(ley);
       return fig;
     }
+    // La respuesta muestra solo los horarios. Al final de la burbuja va el enlace
+    // "🗺️ Mapa", que abre el mapa debajo (se arma recién ahí, con los muelles que
+    // haya en ese momento) y lo vuelve a cerrar.
+    function enlaceMapa(mapa, muelleConsultado, burbuja) {
+      const enlace = document.createElement('button');
+      enlace.type = 'button';
+      enlace.className = 'enlace-mapa';
+      enlace.textContent = '🗺️ Mapa';
+      enlace.setAttribute('aria-expanded', 'false');
+      let fig = null;
+      enlace.onclick = () => {
+        if (!fig) {
+          fig = figuraMapa(mapa, muelleConsultado);
+          fig.hidden = true;
+          burbuja.after(fig);
+        }
+        fig.hidden = !fig.hidden;
+        enlace.setAttribute('aria-expanded', String(!fig.hidden));
+        enlace.textContent = fig.hidden ? '🗺️ Mapa' : '🗺️ Ocultar mapa';
+        if (!fig.hidden) fig.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      };
+      return enlace;
+    }
 
     function addMessage(role, text, images = [], quickReplies = [], footerText = '', note = '', mapa = null,
                         muelleConsultado = null) {
@@ -692,10 +715,9 @@
         const bub = document.createElement('div');
         bub.className = 'bubble ' + (role === 'user' ? 'user' : 'bot');
         bub.innerHTML = fmt(text);
+        if (mapa && mapa.svg) bub.appendChild(enlaceMapa(mapa, muelleConsultado, bub));
         col.appendChild(bub);
       }
-
-      if (mapa && mapa.svg) col.appendChild(figuraMapa(mapa, muelleConsultado));
 
       images.forEach(src => {
         const img = document.createElement('img');

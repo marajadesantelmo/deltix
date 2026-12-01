@@ -1246,8 +1246,9 @@ def handle_lanchas_cerca(user_input, dispositivo):
     desde = "muelle favorito · " if nombre_muelle else ""
     resp = {"reply": reply, "images": [], "quick_replies": chips + _CHIPS_FINALES_LANCHAS,
             "registro": f"[lanchas cerca · {desde}radio {radio} m · {len(r['pasadas'])} lanchas]"}
-    # El mapa va debajo del texto; si algo falla al dibujarlo, la respuesta sale igual.
-    # Desde un muelle no se marca el centro: la página dibuja sus muelles encima.
+    # El mapa viaja con la respuesta y la página lo muestra solo si se toca "🗺️ Mapa";
+    # si algo falla al dibujarlo, la respuesta sale igual. Desde un muelle no se marca
+    # el centro: la página dibuja sus muelles encima.
     try:
         mapa = mapa_para_web(r, lat, lon, marcar_centro=nombre_muelle is None)
     except Exception as e:

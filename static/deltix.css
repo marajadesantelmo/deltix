@@ -308,6 +308,19 @@ main { display: flex; flex-direction: column; flex: 1; overflow: hidden; min-wid
 }
 .chat-image:hover { transform: scale(1.01); }
 
+/* Enlace "🗺️ Mapa" al final de los horarios de "Lanchas cerca": abre y cierra el mapa */
+.enlace-mapa {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 0;
+  background: none; border: none;
+  color: var(--primario);
+  font: inherit; font-weight: 600;
+  text-decoration: underline; text-underline-offset: 2px;
+  cursor: pointer;
+}
+.enlace-mapa:hover { color: var(--primario-hover); }
+
 /* Mapa de "Lanchas cerca de mí": el dibujo es un SVG que arma el servidor
    (mapa_lanchas.py); el verde del fondo es el mismo en los dos temas. */
 .mapa-lanchas {

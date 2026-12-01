@@ -1246,20 +1246,32 @@ async def responder_colectiva(update: Update, context: ContextTypes.DEFAULT_TYPE
 # la pide con un botón propio) y el bot contesta qué lanchas pasan cerca y a qué
 # hora más o menos, según el día y la temporada (ver proximas_lanchas.py).
 # Los botones "📏 Ampliar a 1 km" recalculan con un radio más grande usando la
-# última ubicación, si no tiene más de 10 minutos.
+# última ubicación, si no tiene más de 10 minutos. La respuesta son los horarios;
+# el mapa sale solo si se toca "🗺️ Mapa".
 #
-# Privacidad: la ubicación queda solo en memoria (context.user_data) y la
-# respuesta se manda con reply_text y no con tracked_reply, para que el río y la
-# distancia no queden en el historial de chats de MySQL. El log de interacciones
-# registra el tipo "colectivas", sin el texto.
+# Privacidad: la ubicación y la última respuesta quedan solo en memoria
+# (context.user_data) y la respuesta se manda con reply_text y no con
+# tracked_reply, para que el río y la distancia no queden en el historial de chats
+# de MySQL. El log de interacciones registra el tipo "colectivas", sin el texto.
 BOTON_LANCHAS_CERCA = "📍 Lanchas cerca de mí"
 BOTON_LANCHAS_ACTUALIZAR = "📍 Actualizar ubicación"
+BOTON_LANCHAS_MAPA = "🗺️ Mapa"
 
 
 def _teclado_pedir_ubicacion():
     return ReplyKeyboardMarkup(
         [[KeyboardButton(BOTON_LANCHAS_CERCA, request_location=True)], ["/colectivas", "/menu"]],
         one_time_keyboard=True, input_field_placeholder="Compartí tu ubicación")
+
+
+def _teclado_lanchas(r, con_mapa):
+    """Botones después de una respuesta: mapa (si hay lanchas), radio, actualizar y volver."""
+    filas = [[BOTON_LANCHAS_MAPA]] if con_mapa and r['pasadas'] else []
+    filas += [[b] for b in botones_radio(r['radio_m'], r['rio'] is not None)]
+    filas.append([KeyboardButton(BOTON_LANCHAS_ACTUALIZAR, request_location=True)])
+    filas.append(["/colectivas", "/menu"])
+    return ReplyKeyboardMarkup(filas, one_time_keyboard=True,
+                               input_field_placeholder="Mapa, ampliar, actualizar o volver")
 
 
 async def lanchas_pedir_ubicacion(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -1283,20 +1295,33 @@ async def _responder_lanchas_cerca(update: Update, context: ContextTypes.DEFAULT
     r = await asyncio.to_thread(proximas_lanchas, u['lat'], u['lon'],
                                 momento=update.message.date, radio_m=radio)
     texto = texto_de_resultado(r) + aviso_precision(u['precision'])
-    # Primero el mapa y después el texto, que lleva el teclado. Si no hay Pillow o
-    # algo falla al dibujarlo, se manda solo el texto.
+    context.user_data['lanchas_resultado'] = r       # para dibujar el mapa si lo pide
+    await update.message.reply_text(texto, reply_markup=_teclado_lanchas(r, con_mapa=True))
+    return ConversationHandler.END
+
+
+async def lanchas_mapa(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    '''
+    Botón "🗺️ Mapa": el mapa de la última respuesta de lanchas cerca
+    '''
+    r = context.user_data.get('lanchas_resultado')
+    u = context.user_data.get('lanchas_ubicacion')
+    if not r or not u:
+        await update.message.reply_text(
+            f"No tengo una consulta para dibujar. Tocá «{BOTON_LANCHAS_CERCA}» y compartí tu ubicación.",
+            reply_markup=_teclado_pedir_ubicacion())
+        return ConversationHandler.END
     try:
         imagen = await asyncio.to_thread(mapa_png, r, u['lat'], u['lon'])
-        if imagen:
-            await update.message.reply_photo(imagen)
     except Exception as e:
-        print(f"[lanchas cerca] no se pudo mandar el mapa: {e}")
-    filas = [[b] for b in botones_radio(radio, r['rio'] is not None)]
-    filas.append([KeyboardButton(BOTON_LANCHAS_ACTUALIZAR, request_location=True)])
-    filas.append(["/colectivas", "/menu"])
-    await update.message.reply_text(
-        texto, reply_markup=ReplyKeyboardMarkup(filas, one_time_keyboard=True,
-                                                input_field_placeholder="Ampliar, actualizar o volver"))
+        print(f"[lanchas cerca] no se pudo dibujar el mapa: {e}")
+        imagen = None
+    # Sin Pillow (o si el dibujo falla) no hay imagen: se avisa con los mismos botones.
+    if imagen:
+        await update.message.reply_photo(imagen, reply_markup=_teclado_lanchas(r, con_mapa=False))
+    else:
+        await update.message.reply_text("No pude dibujar el mapa esta vez.",
+                                        reply_markup=_teclado_lanchas(r, con_mapa=False))
     return ConversationHandler.END
 
 

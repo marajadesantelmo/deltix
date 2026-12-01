@@ -4,8 +4,9 @@ Mapa de «Lanchas cerca de mí»: el punto, el radio de búsqueda y, con el colo
 cada empresa, los tramos de río por donde pasan las lanchas de la respuesta.
 
 El dibujo se arma una sola vez en píxeles (dibujo()) y sale en dos formatos:
-  - para_web(): SVG que la web muestra debajo de la respuesta,
-  - png(): imagen para Telegram (necesita Pillow; sin Pillow devuelve None).
+  - para_web(): SVG que la web muestra al tocar «🗺️ Mapa» debajo de los horarios,
+  - png(): imagen que el bot de Telegram manda con el botón «🗺️ Mapa» (necesita
+    Pillow; sin Pillow devuelve None).
 
 Los ríos de fondo salen de colectivas/mapa_rios.json y los recorridos de
 colectivas/red_lanchas.json, los dos armados con OpenStreetMap por

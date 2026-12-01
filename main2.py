@@ -59,6 +59,7 @@ HANDLER_RESPONSE_TYPES = {
     "colectiva_directa": "colectivas",
     "lanchas_cerca":           "colectivas",
     "lanchas_radio":           "colectivas",
+    "lanchas_mapa":            "colectivas",
     "lanchas_pedir_ubicacion": "colectivas",
     "agenda_rio":       "agenda",
     "amanita":          "agenda",
@@ -601,11 +602,12 @@ if __name__ == '__main__':
     message_handlers = [
         # Lanchas cerca de mi. La ubicacion compartida: solo mensajes nuevos, porque
         # una ubicacion en tiempo real manda una edicion por minuto y cada una
-        # dispararia otra respuesta. Despues, los botones "📏 Ampliar a 1 km" y el
-        # pedido escrito ("hay lanchas cerca mio?"), antes de que los tome el
-        # handler generico de "colectivas".
+        # dispararia otra respuesta. Despues, los botones "📏 Ampliar a 1 km" y
+        # "🗺️ Mapa" y el pedido escrito ("hay lanchas cerca mio?"), antes de que los
+        # tome el handler generico de "colectivas".
         wrap_handler_with_tracking(MessageHandler(filters.LOCATION & filters.UpdateType.MESSAGE, lanchas_cerca)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex('^\U0001F4CF'), lanchas_radio)),
+        wrap_handler_with_tracking(MessageHandler(filters.Regex('^\U0001F5FA'), lanchas_mapa)),
         wrap_handler_with_tracking(MessageHandler(FILTRO_PIDE_LANCHAS_CERCA, lanchas_pedir_ubicacion)),
         # Menú: va PRIMERO para que pedirlo dispare el menú real y no el LLM,
         # que improvisaba una lista de comandos incompleta.
