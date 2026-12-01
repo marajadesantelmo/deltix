@@ -75,11 +75,31 @@ try:
     html = driver.page_source
     soup = BeautifulSoup(html, "html.parser")
 
-    table = soup.find("table")
+    # Antes se tomaba soup.find("table"), o sea la PRIMERA tabla del documento.
+    # En una pagina ASP vieja como esta, cualquier tabla de layout o de menu que
+    # agreguen arriba se lleva puesto el scraper sin que nadie se entere. Ahora
+    # se busca, entre todas, la que de verdad tiene el pronostico.
+    def _es_tabla_de_mareas(tabla):
+        txt = tabla.get_text(" ", strip=True).upper()
+        return ("PLEAMAR" in txt or "BAJAMAR" in txt) and "SAN FERNANDO" in txt
+
+    _candidatas = [t for t in soup.find_all("table") if _es_tabla_de_mareas(t)]
+    # Quedarse con la mas interna: una tabla de layout que envuelva a la buena
+    # tambien contiene el texto, y si no nos llevariamos el envoltorio.
+    table = None
+    for _t in _candidatas:
+        if not any(_o is not _t and _o in _t.find_all("table") for _o in _candidatas):
+            table = _t
+            break
+
     raw_table_data = []
     if table:
         for row in table.find_all("tr"):
-            cols = [ele.text.strip() for ele in row.find_all("td")]
+            # th como respaldo: si la fila del puerto pasa a ser encabezado, con
+            # td sola quedaba vacia y la fila se perdia. Con td presente, igual
+            # que antes.
+            celdas = row.find_all("td") or row.find_all("th")
+            cols = [ele.get_text(" ", strip=True) for ele in celdas]
             raw_table_data.append(cols)
 
     processed_data = []
@@ -97,13 +117,22 @@ try:
             processed_data.append([current_port or ""] + row[1:])
             san_fernando_data.append(row[1:])
 
-    table_text = ""
-    if processed_data:
-        table_text += f"{processed_data[0][0]}\n"
-        table_text += "Tipo\tHora\tAltura\tFecha\n"
-        for row in san_fernando_data:
-            if len(row) >= 4:
-                table_text += f"{row[0]}\t{row[1]}\t{row[2]}\t{row[3]}\n"
+    # Si no se parseo nada, NO se escribe: antes se escribia el string vacio y
+    # se perdia el ultimo dato bueno, justo cuando la pagina cambiaba y era
+    # cuando mas falta hacia conservarlo. El bot prefiere un dato viejo, que ya
+    # avisa que esta viejo, antes que ninguno.
+    if not san_fernando_data:
+        raise RuntimeError(
+            "no se encontro ninguna fila de SAN FERNANDO: cambio la estructura "
+            f"de la pagina ({len(soup.find_all('table'))} tablas, "
+            f"{len(_candidatas)} candidatas). No se toca table_data.txt."
+        )
+
+    table_text = f"{processed_data[0][0]}\n"
+    table_text += "Tipo\tHora\tAltura\tFecha\n"
+    for row in san_fernando_data:
+        if len(row) >= 4:
+            table_text += f"{row[0]}\t{row[1]}\t{row[2]}\t{row[3]}\n"
 
     with open("/home/facundol/deltix/table_data.txt", "w", encoding="utf-8") as f:
         f.write(table_text)
@@ -126,8 +155,12 @@ try:
         if not validity_text:
             validity_text = " ".join(tag.split())
         break
-    with open("/home/facundol/deltix/validity.txt", "w", encoding="utf-8") as f:
-        f.write(validity_text)
+    # Mismo criterio que arriba: no pisar lo bueno con vacio.
+    if validity_text:
+        with open("/home/facundol/deltix/validity.txt", "w", encoding="utf-8") as f:
+            f.write(validity_text)
+    else:
+        log("AVISO: no se encontro el texto de validez; se deja el anterior.")
 
     log(f"Hidrografía OK — {len(san_fernando_data)} filas de San Fernando. Validez: '{validity_text}'")
 
