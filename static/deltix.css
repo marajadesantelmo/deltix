@@ -632,6 +632,19 @@ textarea:focus {
 .campos-dos-columnas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 @media (max-width: 420px) { .campos-dos-columnas { grid-template-columns: 1fr; gap: 0; } }
 
+/* ── Ventana "Instalar Deltix" ── */
+.instalar-pasos {
+  margin: 0 0 14px; padding-left: 22px;
+  display: flex; flex-direction: column; gap: 10px;
+  font-size: 15px; line-height: 1.5; color: var(--texto);
+}
+.instalar-pasos li::marker { color: var(--primario); font-weight: 700; }
+.instalar-nota {
+  font-size: 13.5px; line-height: 1.5; color: var(--texto-tenue);
+  margin-bottom: 18px;
+}
+.icono-en-linea { width: 1.15em; height: 1.15em; vertical-align: -0.2em; color: var(--primario); }
+
 .form-aviso { font-size: 14px; min-height: 20px; margin-bottom: 8px; color: var(--primario); font-weight: 500; }
 
 .btn-enviar {

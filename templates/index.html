@@ -7,10 +7,11 @@
   <link rel="manifest" href="/manifest.json">
   <meta name="theme-color" content="#F6F2EA" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#111B16" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Deltix">
-  <link rel="apple-touch-icon" href="/img/bot_icon.png">
+  <link rel="apple-touch-icon" href="/static/iconos/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -47,6 +48,8 @@
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
         </button>
         <div class="menu-mas hidden" id="menu-mas" role="menu">
+          <!-- Solo aparece si el navegador permite instalar y Deltix no está ya instalado -->
+          <button class="menu-mas-item hidden" id="opcion-instalar" role="menuitem" onclick="instalarApp()">📲 Instalar Deltix</button>
           <button class="menu-mas-item solo-movil" role="menuitem" onclick="cerrarMenuMas(); abrirModal('sugerencia')">💡 Sugerí algo</button>
           <button class="menu-mas-item solo-movil" role="menuitem" onclick="cerrarMenuMas(); abrirModal('aporte')">☕ Aportá a Deltix</button>
           <button class="menu-mas-item" role="menuitem" onclick="cerrarMenuMas(); abrirMuelles()">{{ config_muelles.boton }}</button>
@@ -88,6 +91,24 @@
         </div>
         <p class="aporte-alias-nota">Cuenta de Facu · CVU/Alias</p>
       </div>
+    </div>
+  </div>
+
+  <!-- Ventana: instalar. Los pasos dependen del navegador y los completa instalarApp(). -->
+  <div id="modal-instalar" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titulo-instalar">
+    <div class="modal-card">
+      <div class="modal-cabecera">
+        <h2 class="modal-titulo" id="titulo-instalar">📲 Instalar Deltix</h2>
+        <button class="modal-cerrar" onclick="cerrarModal('instalar')" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <p class="modal-texto">
+        Sumá Deltix a la pantalla de inicio y abrilo con un toque, como cualquier otra app.
+      </p>
+      <ol class="instalar-pasos" id="instalar-pasos"></ol>
+      <p class="instalar-nota" id="instalar-nota"></p>
+      <button class="btn-enviar" onclick="cerrarModal('instalar')">Entendido</button>
     </div>
   </div>
 
@@ -1283,6 +1304,90 @@
         feedback.textContent = 'Error de conexión. Intentá de nuevo.';
       }
     }
+
+    // ── Instalar como app ──────────────────────────────────────────────────────
+    // Chrome, Edge y Samsung Internet avisan con «beforeinstallprompt» que la página se
+    // puede instalar: se guarda ese aviso y se usa al tocar «Instalar Deltix», que abre
+    // la ventana de instalación del propio navegador. Safari (iPhone, iPad y Mac) y
+    // Firefox no tienen ese aviso: ahí la opción explica los pasos a mano.
+    const opcionInstalar = document.getElementById('opcion-instalar');
+    let avisoInstalacion = null;
+    let recienInstalada = false;
+
+    const ICONO_COMPARTIR = '<svg class="icono-en-linea" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Compartir"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M7 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1"/></svg>';
+    const PASOS_INSTALACION = {
+      ios: [
+        `Tocá el botón <strong>Compartir</strong> ${ICONO_COMPARTIR} del navegador. Si no lo ves, tocá antes <strong>⋯</strong>.`,
+        'Bajá en la lista y elegí <strong>Agregar a inicio</strong>.',
+        'Tocá <strong>Agregar</strong>. Deltix queda en la pantalla de inicio, con su ícono.',
+      ],
+      android: [
+        'Abrí el menú del navegador: los tres puntos <strong>⋮</strong>, arriba o abajo a la derecha.',
+        'Elegí <strong>Instalar app</strong> o <strong>Agregar a la pantalla principal</strong>.',
+        'Confirmá con <strong>Instalar</strong>. Deltix queda en la pantalla de inicio, con su ícono.',
+      ],
+      mac: [
+        'En la barra de menú de arriba, abrí <strong>Archivo</strong>.',
+        'Elegí <strong>Agregar al Dock</strong> y confirmá con <strong>Agregar</strong>.',
+      ],
+    };
+    const NOTA_INSTALACION = {
+      ios: 'Si abriste Deltix desde Telegram, WhatsApp o Instagram, primero abrilo en Safari (o en Chrome) y seguí los pasos desde ahí.',
+      android: 'Si abriste Deltix desde Telegram, WhatsApp o Instagram, primero tocá «Abrir en el navegador» y seguí los pasos desde ahí.',
+      mac: '',
+    };
+
+    function esAppInstalada() {
+      return window.matchMedia('(display-mode: standalone)').matches ||
+             window.matchMedia('(display-mode: fullscreen)').matches ||
+             window.navigator.standalone === true;  // iPhone y iPad
+    }
+    // Navegadores que no avisan solos pero se pueden instalar siguiendo pasos
+    function plataformaSinAviso() {
+      const ua = navigator.userAgent;
+      // El iPad se presenta como Mac: se lo distingue por la pantalla táctil
+      if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'ios';
+      if (/Android/i.test(ua)) return 'android';
+      // Safari de Mac permite «Agregar al Dock» desde la versión 17
+      const safari = ua.match(/Version\/(\d+)[\d.]* Safari/);
+      if (/Macintosh/.test(ua) && safari && Number(safari[1]) >= 17 &&
+          !/Chrome|Chromium|Edg|Firefox|OPR/.test(ua)) return 'mac';
+      return null;
+    }
+    function actualizarOpcionInstalar() {
+      const mostrar = !esAppInstalada() && !recienInstalada &&
+                      (avisoInstalacion !== null || plataformaSinAviso() !== null);
+      opcionInstalar.classList.toggle('hidden', !mostrar);
+    }
+    async function instalarApp() {
+      cerrarMenuMas();
+      if (avisoInstalacion) {
+        const aviso = avisoInstalacion;
+        avisoInstalacion = null;  // cada aviso se puede usar una sola vez
+        aviso.prompt();
+        await aviso.userChoice;
+        actualizarOpcionInstalar();
+        return;
+      }
+      const plataforma = plataformaSinAviso() || 'android';
+      document.getElementById('instalar-pasos').innerHTML =
+        PASOS_INSTALACION[plataforma].map(paso => `<li>${paso}</li>`).join('');
+      const nota = document.getElementById('instalar-nota');
+      nota.textContent = NOTA_INSTALACION[plataforma];
+      nota.classList.toggle('hidden', !NOTA_INSTALACION[plataforma]);
+      abrirModal('instalar');
+    }
+    window.addEventListener('beforeinstallprompt', e => {
+      // Sin preventDefault: el navegador puede seguir mostrando su propio cartel
+      avisoInstalacion = e;
+      actualizarOpcionInstalar();
+    });
+    window.addEventListener('appinstalled', () => {
+      avisoInstalacion = null;
+      recienInstalada = true;
+      actualizarOpcionInstalar();
+    });
+    actualizarOpcionInstalar();
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

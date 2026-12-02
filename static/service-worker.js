@@ -1,4 +1,4 @@
-const CACHE = 'deltix-v5';
+const CACHE = 'deltix-v6';
 const STATIC_ASSETS = ['/img/bot_icon.png'];
 
 // Imágenes dinámicas que se actualizan en el servidor — nunca cachear
@@ -29,8 +29,9 @@ self.addEventListener('fetch', e => {
   if (url.pathname === '/tincho' || url.pathname.startsWith('/tincho/')) return;
   if (['/chat', '/suggest', '/join', '/data-request'].some(p => url.pathname.startsWith(p))) return;
 
-  // HTML (incluyendo '/') → siempre network-first, sin caché
-  if (url.pathname === '/' || url.pathname.endsWith('.html')) {
+  // HTML (incluyendo '/') y el manifest → siempre network-first. El manifest dice qué
+  // ícono y nombre usa la app instalada: si quedara en caché, no tomaría los cambios.
+  if (url.pathname === '/' || url.pathname.endsWith('.html') || url.pathname === '/manifest.json') {
     e.respondWith(
       fetch(e.request).catch(() => caches.match(e.request))
     );
