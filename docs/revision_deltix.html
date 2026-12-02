@@ -101,17 +101,17 @@ footer{color:var(--soft);font-size:14px}
  <div class="wrap hero">
   <div>
    <h1>Revisión de Deltix</h1>
-   <p class="de">Notas para Facu, de Felipe. Actualizado el 1 de diciembre de 2026. Esta copia está en el repositorio, que es público: lo pendiente de seguridad va en el documento que te pasé por link.</p>
+   <p class="de">Notas para Facu, de Felipe. Actualizado el 2 de diciembre de 2026. Esta copia está en el repositorio, que es público: lo pendiente de seguridad va en el documento que te pasé por link.</p>
    <p class="ask">Deltix anda y está pensado para la gente que lo usa. Te pido dos cosas: que pruebes la demo y que me des el OK para pasar los cambios a la web real.</p>
-   <p>Lo armaste con Lovable y yo lo estoy revisando y sumando mejoras. La más nueva es <b>«Lanchas cerca de mí»</b>: con la ubicación del celular, el bot dice qué lanchas pasan cerca y a qué hora, con un mapa. Ya anda también en Telegram, y en la web cada uno puede guardar <b>sus muelles</b> para consultar sin GPS. Abajo está lo que ya hice, lo que falta ordenado por urgencia y quién tiene que hacer cada cosa. No hace falta saber programar para seguirlo.</p>
+   <p>Lo armaste con Lovable y yo lo estoy revisando y sumando mejoras. La más nueva: la web se puede <b>instalar en el celular</b> y queda con su ícono en la pantalla de inicio, como una app. Antes sumé <b>«Lanchas cerca de mí»</b>: con la ubicación del celular, el bot dice qué lanchas pasan cerca y a qué hora, con un mapa, también en Telegram, y en la web cada uno puede guardar <b>sus muelles</b> para consultar sin GPS. Abajo está lo que ya hice, lo que falta ordenado por urgencia y quién tiene que hacer cada cosa. No hace falta saber programar para seguirlo.</p>
   </div>
   <div class="panel" aria-label="En qué etapa estamos">
    <h3>Dónde estamos</h3>
    <ol class="ruta">
     <li class="hecho"><i class="p"></i><b>Revisión del código</b><span>Hecha el 29 de noviembre</span></li>
-    <li class="hecho"><i class="p"></i><b>Mejoras en una rama aparte</b><span>Web nueva, hora local, menos datos fijos en el programa, «Lanchas cerca de mí» en la web y en Telegram, y muelles favoritos</span></li>
+    <li class="hecho"><i class="p"></i><b>Mejoras en una rama aparte</b><span>Web nueva, hora local, menos datos fijos en el programa, «Lanchas cerca de mí» en la web y en Telegram, muelles favoritos y la web instalable como app</span></li>
     <li class="hecho"><i class="p"></i><b>Demo en internet</b><span>deltix-demo.onrender.com, funcionando, con la IA contestando</span></li>
-    <li class="ahora"><i class="p"></i><svg class="lancha" viewBox="0 0 42 26" aria-hidden="true"><path d="M3 15h36l-6 8H9z" fill="var(--rio)"/><rect x="11" y="6" width="19" height="9" rx="2" fill="var(--ink)"/><rect x="14" y="8.5" width="4" height="3.5" fill="var(--bg)"/><rect x="21" y="8.5" width="4" height="3.5" fill="var(--bg)"/></svg><b>Lo mirás vos</b><span>Probá la demo y decime qué te parece</span></li>
+    <li class="ahora"><i class="p"></i><svg class="lancha" viewBox="0 0 42 26" aria-hidden="true"><path d="M3 15h36l-6 8H9z" fill="var(--rio)"/><rect x="11" y="6" width="19" height="9" rx="2" fill="var(--ink)"/><rect x="14" y="8.5" width="4" height="3.5" fill="var(--bg)"/><rect x="21" y="8.5" width="4" height="3.5" fill="var(--bg)"/></svg><b>Lo mirás vos</b><span>Probá la demo, instalala en el celular y decime qué te parece</span></li>
     <li><i class="p"></i><b>Pasar los cambios a la web real</b><span>Con tu OK</span></li>
     <li><i class="p"></i><b>Seguir con lo pendiente</b><span>Quedan 2 cosas urgentes y 4 importantes</span></li>
    </ol>
@@ -124,10 +124,14 @@ footer{color:var(--soft);font-size:14px}
  <p>Los cambios están en una <b>rama</b>: una copia del proyecto donde pruebo cosas sin tocar el Deltix que usa la gente. Para que los veas funcionando armé una <b>demo</b>, una copia de la web publicada aparte.</p>
  <div class="hechos">
   <div class="tarjetas">
-   <div class="tarjeta nueva"><h3><span class="nuevo">Nuevo</span>Muelles favoritos</h3>
+   <div class="tarjeta nueva"><h3><span class="nuevo">Nuevo</span>Deltix como app en el celular</h3>
+    <p>En el menú de los tres puntos aparece «📲 Instalar Deltix». Al tocarlo, Deltix queda en la pantalla de inicio con el ícono del carpincho y se abre a pantalla completa, sin la barra del navegador, como cualquier otra app. Para la gente que lo consulta seguido, queda a un toque.</p>
+    <p>En Android, con Chrome o Samsung Internet, el botón abre directamente la ventana para instalar, y en la compu pasa lo mismo con Chrome y Edge. En iPhone y iPad, Apple no deja que una web se instale sola, así que el botón explica los tres pasos: Compartir, «Agregar a inicio» y «Agregar». Si alguien abrió Deltix desde Telegram o WhatsApp, la ventana le avisa que primero lo pase al navegador. La opción no aparece si Deltix ya está instalado, ni en los navegadores que no lo permiten.</p>
+    <p>Hice también los íconos del tamaño que pide cada celular, a partir del carpincho de siempre. De paso ayuda con los muelles favoritos: en iPhone, Safari no los borra si Deltix está instalado.</p></div>
+   <div class="tarjeta ancha"><h3>Muelles favoritos</h3>
     <p>Para no depender del GPS, cada persona puede marcar sus muelles: el de su casa, el de amigos, un recreo. En la web se abre «⭐ Mis muelles», desde el menú de los tres puntos o al lado de «📍 Lanchas cerca de mí». Ahí se toca el muelle en un mapa, o se usa la ubicación si estás en él, y se le pone un nombre. Entran hasta 8, y se pueden mover, renombrar y borrar.</p>
     <p>Cada muelle aparece como un botón, por ejemplo «📌 Casa», que muestra las lanchas que pasan a menos de 200 metros de ese muelle. Con esa distancia no se cuelan las de otro río cercano: sobre el Río Capitán, buscando a 600 metros aparecía también Líneas Delta, que pasa por otro cauce. Si hace falta, se puede ampliar. Al abrir el mapa de la respuesta, los muelles también aparecen marcados.</p>
-    <p>Quedan guardados solo en el celular o la compu de cada persona, no en el servidor, y no se anotan en los registros. En iPhone, si la web no se usa por una semana, Safari puede borrarlos, salvo que Deltix esté agregado a la pantalla de inicio. Por ahora están solo en la web, no en Telegram.</p></div>
+    <p>Quedan guardados solo en el celular o la compu de cada persona, no en el servidor, y no se anotan en los registros. En iPhone, si la web no se usa por una semana, Safari puede borrarlos, salvo que Deltix esté instalado como app. Por ahora están solo en la web, no en Telegram.</p></div>
    <div class="tarjeta ancha"><h3>«Lanchas cerca de mí»</h3>
     <p>En Colectivas está el botón «📍 Lanchas cerca de mí». Si la persona da permiso, se usa la ubicación del celular para decirle qué lanchas pasan cerca y a qué hora, más o menos. Tiene en cuenta el día (de semana, sábado, domingo o feriado) y la temporada: época de clases para Líneas Delta, invierno o verano para Interisleña.</p>
     <p>Los horarios solo dicen a qué hora sale o llega la lancha a Tigre o a Escobar. La hora en cada muelle se calcula con la distancia por el río, y por eso cada una lleva un margen de unos 10 minutos cerca de Tigre. Comparado con lo que publica Interisleña para el Museo Sarmiento, la diferencia es de 3 minutos. Busca hasta 600 metros y se puede ampliar a 1, 2 o 3 km. La ubicación no se guarda.</p>
@@ -147,6 +151,7 @@ footer{color:var(--soft);font-size:14px}
     <li>Es gratuita: si nadie la usa por un rato se duerme, y la próxima vez puede tardar cerca de un minuto en abrir.</li>
     <li>Usa otro servicio de IA (Groq, gratis), así que las respuestas pueden variar un poco respecto de las del bot real.</li>
     <li>Lo que se carga en los formularios se borra cuando se reinicia, y no manda mails.</li>
+    <li>Para instalarla en el celular: menú de los tres puntos → «📲 Instalar Deltix». Si ya la habías abierto antes en ese celular, recargá la página una vez.</li>
     <li>Para «Lanchas cerca de mí», abrila desde el celular: Colectivas → «📍 Lanchas cerca de mí» y aceptá el permiso de ubicación.</li>
     <li>Para probarlo sin estar en el Delta, marcá un muelle en «⭐ Mis muelles» y tocá su botón «📌».</li>
    </ul>
@@ -154,6 +159,7 @@ footer{color:var(--soft);font-size:14px}
  </div>
  <p class="nota"><b>Subido el 30 de noviembre:</b> Groq dio de baja el modelo de IA que usaba la demo, así que pasé a uno nuevo y la IA volvió a contestar. Windgurú ya aparece en castellano y con la hora argentina. En el celular, el cuadro para escribir muestra dos renglones y el panel de botones desaparece cuando sube el teclado; lo probé en un teléfono y anda bien. A la tarde subí la primera versión de «Lanchas cerca de mí».</p>
  <p class="nota"><b>Subido el 1 de diciembre:</b> «Lanchas cerca mío» pasó a llamarse «Lanchas cerca de mí», y las respuestas dicen «cerca de vos». Llegó al bot de Telegram, las respuestas suman un mapa que se abre con «🗺️ Mapa» y en la web se suman los muelles favoritos, todo contado arriba.</p>
+ <p class="nota"><b>Subido el 2 de diciembre:</b> la opción «📲 Instalar Deltix», contada arriba. Además, la demo ahora se publica desde una sola rama, así que cada mejora llega a la demo apenas la subo.</p>
 </div></div>
 
 <div class="band sec"><div class="wrap">
@@ -232,7 +238,7 @@ footer{color:var(--soft);font-size:14px}
  <h2>Cómo seguimos</h2>
  <div class="seguir">
   <div class="panel"><h3>Lo que necesito de vos</h3><ol>
-   <li>Probar la <a href="https://deltix-demo.onrender.com">demo</a> y contarme qué te parece.</li>
+   <li>Probar la <a href="https://deltix-demo.onrender.com">demo</a>, instalarla en tu celular con «📲 Instalar Deltix» y contarme qué te parece.</li>
    <li>Probar «Lanchas cerca de mí» desde una isla, en la web y en Telegram, marcar tu muelle en «⭐ Mis muelles» y contarme si las horas cierran con las de verdad.</li>
    <li>Darme el OK para pasar los cambios a la web real. Lo podemos hacer juntos.</li>
    <li>Más adelante, activar la copia de seguridad diaria en PythonAnywhere, y si podés, conseguir los horarios de El León (454) y los actuales de la 455.</li>
@@ -251,11 +257,12 @@ footer{color:var(--soft);font-size:14px}
 <div class="band sec"><div class="wrap">
  <details>
   <summary>Lista técnica, para quien haga los cambios</summary>
-  <p style="margin-top:10px">Los números de línea son de <code>main</code>, commit <code>ebd567c</code>. Las mejoras de código están en <code>dev</code> hasta el commit <code>3069ae3</code>; <code>mejoras</code> está igual y la demo se publica desde ahí.</p>
+  <p style="margin-top:10px">Los números de línea son de <code>main</code>, commit <code>ebd567c</code>. Las mejoras de código están en <code>dev</code> hasta el commit <code>75a8ab5</code>, y la demo se publica desde <code>dev</code>: tanto el servicio de Render como su Blueprint leen esa rama. <code>mejoras</code> quedó en <code>4355500</code> y ya no se usa.</p>
   <div class="scroll"><table class="stack">
    <thead><tr><th>Tema</th><th>Dónde</th><th>Qué hacer</th></tr></thead>
    <tbody>
     <tr><td data-l="Tema">Lanchas cerca de mí y muelles favoritos</td><td data-l="Dónde"><code>proximas_lanchas.py</code>, <code>mapa_lanchas.py</code>, <code>colectivas/*.json</code>, <code>scripts/construir_red_lanchas.py</code>, <code>handle_lanchas_cerca</code> en <code>web_app.py</code>, la parte de lanchas cerca en <code>deltix_funciones.py</code>, la ventana de muelles en <code>templates/index.html</code></td><td data-l="Qué hacer">Web en <code>6cccab9</code>, Telegram en <code>750bc28</code>, mapa en <code>ab979f3</code>, nombre nuevo en <code>db5c7bf</code>, muelles favoritos en <code>809fb36</code> (solo web, en <code>localStorage</code>, a 200 m) y el mapa a pedido con «🗺️ Mapa» en <code>3069ae3</code>. 28 pruebas en <code>tests/test_proximas_lanchas.py</code>. Falta: horarios de la 454 y actuales de la 455, verano de Interisleña y regenerar la red si cambia un recorrido.</td></tr>
+    <tr><td data-l="Tema">Instalar como app</td><td data-l="Dónde"><code>static/manifest.json</code>, <code>static/service-worker.js</code>, <code>static/iconos/</code>, <code>instalarApp</code> en <code>templates/index.html</code></td><td data-l="Qué hacer">Hecho en <code>75a8ab5</code>: «📲 Instalar Deltix» en el menú ⋯, con <code>beforeinstallprompt</code> en Chrome, Edge y Samsung Internet y pasos a mano en Safari y Firefox. Íconos de 192, 512 y 180 px (antes el manifest declaraba 192 y 512 con la imagen de 640). El service worker ya no guarda el manifest en caché y pasa a <code>deltix-v6</code>. Falta probarlo en celulares.</td></tr>
     <tr><td data-l="Tema">Pausas bloqueantes</td><td data-l="Dónde"><code>deltix_funciones.py</code>, 16 lugares</td><td data-l="Qué hacer"><code>await asyncio.sleep</code> en vez de <code>time.sleep</code>.</td></tr>
     <tr><td data-l="Tema">Suscriptores de Windguru en tres rutas</td><td data-l="Dónde"><code>deltix_funciones.py:629, 756, 812</code></td><td data-l="Qué hacer">Usar siempre <code>subscribers_windguru_path</code>.</td></tr>
     <tr><td data-l="Tema">CSV de usuarios reescrito en cada mensaje</td><td data-l="Dónde"><code>update_user_experience</code>; parche en <code>main2.py:144</code></td><td data-l="Qué hacer">Tablas <code>usuarios</code> y <code>suscripciones</code> en MySQL, o SQLite como Tincho.</td></tr>
@@ -275,6 +282,6 @@ footer{color:var(--soft);font-size:14px}
  </details>
 </div></div>
 
-<div class="band sec"><div class="wrap"><footer>Revisión hecha leyendo el código, sin ejecutarlo ni probar la web real. La demo la probé el 30 de noviembre: anda y la IA contesta con los horarios correctos. «Lanchas cerca de mí» y los muelles favoritos están probados con pruebas automáticas, en un navegador y contra la demo publicada el 1 de diciembre, pero todavía no desde una isla con el GPS de un celular.</footer></div></div>
+<div class="band sec"><div class="wrap"><footer>Revisión hecha leyendo el código, sin ejecutarlo ni probar la web real. La demo la probé el 30 de noviembre: anda y la IA contesta con los horarios correctos. «Lanchas cerca de mí» y los muelles favoritos están probados con pruebas automáticas, en un navegador y contra la demo publicada el 1 de diciembre, pero todavía no desde una isla con el GPS de un celular. La opción de instalar está revisada en la demo publicada el 2 de diciembre (la página, el manifest y los íconos), pero todavía no la probé en un celular.</footer></div></div>
 </body>
 </html>
