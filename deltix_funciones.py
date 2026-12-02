@@ -15,7 +15,7 @@ from interislena_museo import texto_museo
 from tarifas_colectivas import texto_tarifas
 from hora_local import ahora
 from niveles_agua import frase
-from mareas_frescura import aviso_tabla_vieja, aviso_png_viejo
+from mareas_frescura import aviso_tabla_vieja, aviso_png_viejo, leer_validez
 
 # Defino paths segun donde se ejecute el bot
 if os.path.exists('/home/facundol/deltix/'):
@@ -1662,6 +1662,10 @@ async def hidrografia(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                     _nivel = frase(height)
                     _nivel = f" - {_nivel}" if _nivel else ""
                     formatted_message += f"{emoji} <b>{tide_type}</b>: {time} hs - {height} m{_nivel} ({date})\n"
+
+        _validez = leer_validez()
+        if _validez:
+            formatted_message += f"\n<i>{_validez}</i>\n"
 
         _aviso = aviso_tabla_vieja()
         if _aviso:

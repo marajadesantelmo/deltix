@@ -64,23 +64,32 @@ except Exception as e:
 # La pagina de pronostico se rehizo: /oceanografia/pronostico.asp ya no trae la
 # tabla en el HTML, es un cliente JavaScript que le pide los datos a la API del
 # SHN. Y esa API esta detras de Cloudflare, que contesta 403 a cualquier IP de
-# datacenter: desde PythonAnywhere no entra ni urllib ni el navegador (por eso
-# tampoco servia renderizar la pagina con Selenium, el JS se come el mismo 403).
+# datacenter. Desde PythonAnywhere no entra por ningun lado:
 #
-# Asi que el dato se saca de Datos Abiertos del SHN, de las Tablas de Marea, que
-# estan en www.hidro.gov.ar (sin Cloudflare) y se piden por POST:
+#   - urllib recibe 403 directo.
+#   - El navegador tampoco: hace el pedido, Cloudflare le contesta 403 sin
+#     cabeceras CORS, y la propia pagina del SHN muestra "No se pudo obtener el
+#     pronostico mareologico". Verificado con un Chrome real. Por eso no sirve
+#     ni parsear el DOM ni sacarle un screenshot como a WindGuru: desde esta IP
+#     la pagina no tiene los datos.
 #
-#     https://www.hidro.gov.ar/DA/DatosAbiertos.asp
+# Desde una conexion hogareña argentina si entra. Asi que el pedido lo hace
+# enviar_pronostico.py, que corre en la maquina de Facundo y deja el JSON acá
+# al lado; esta seccion lo levanta y arma table_data.txt igual que antes.
 #
-# OJO, no es exactamente el mismo dato: son las predicciones astronomicas, SIN
-# la correccion meteorologica que traia el pronostico. Con sudestada o bajante
-# fuerte la altura real se despega de la predicha. Por eso se sigue intentando
-# primero la API del pronostico: si algun dia contesta, gana ese dato.
+# Se probaron y descartaron las Tablas de Marea de Datos Abiertos: entran, pero
+# son la prediccion astronomica SIN la correccion meteorologica, y con sudestada
+# o bajante la altura real se despega bastante. Ese dato puede mandar a alguien
+# al rio con una lectura equivocada, asi que esta afuera a proposito.
+#
+# El arreglo de fondo sigue siendo que el SHN habilite el acceso del server:
+# pronomarea@hidro.gov.ar. Su propio codigo llama al endpoint "publico", asi que
+# el bloqueo parece colateral de la proteccion anti-bot. Por eso se sigue
+# intentando la API primero: el dia que conteste, el archivo deja de hacer falta.
 
 API_PRONOSTICO = "https://api.shn.gob.ar/pronostico-mareologico/ultimo"
-TABLAS_MAREA = "https://www.hidro.gov.ar/Oceanografia/Tmareas/RE_TablasDeMarea.asp"
+ARCHIVO_PRONOSTICO = "/home/facundol/deltix/pronostico_mareologico.json"
 PUERTO_BUSCADO = "SAN FERNANDO"
-LOCALIDAD_SHN = "SANF"          # codigo de San Fernando en el formulario
 UA = "DeltixBot/1.0 (bot comunitario del Delta del Parana)"
 
 
@@ -95,127 +104,88 @@ def _fecha_iso(iso):
     return f"{dia}/{mes}/{anio}"
 
 
-def _mareas_desde_api():
-    """(filas, validez) del pronostico mareologico, que incluye la correccion
-    meteorologica. Cada fila es [tipo, hora, altura, fecha]."""
-    import json
-
-    req = urllib.request.Request(API_PRONOSTICO, headers={
-        "Accept": "application/json", "User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        datos = json.loads(resp.read().decode("utf-8"))
-
+def _parsear_pronostico(datos):
+    """(filas, validez) desde el JSON del pronostico mareologico. Cada fila es
+    [tipo, hora, altura, fecha]. Es el mismo parser venga el JSON de la API o
+    del archivo que sube enviar_pronostico.py."""
     filas = []
+    correcciones = []
     for zona in datos.get("zonas", []):
+        tiene_sanf = False
         for puerto in zona.get("puertos", []):
             if PUERTO_BUSCADO in (puerto.get("puerto") or "").upper():
+                tiene_sanf = True
                 for v in puerto.get("valores", []):
                     filas.append([str(v.get("extremo", "")).strip(),
                                   str(v.get("hora", "")).strip(),
                                   str(v.get("altura", "")).strip(),
                                   str(v.get("fecha", "")).strip()])
+        # La correccion de la zona ("DIEZ CENTIMETROS POR DEBAJO DE LOS VALORES
+        # INDICADOS...") es parte del pronostico, no decoracion: va al usuario.
+        if tiene_sanf:
+            for clave in ("correccion", "observacion"):
+                texto = (zona.get(clave) or "").strip()
+                if texto:
+                    correcciones.append(texto)
+
     validez = ""
     desde, hasta = datos.get("desde"), datos.get("hasta")
     if desde and hasta:
         validez = (f"VALIDO DESDE LAS {_hora_iso(desde)} Hs DE {_fecha_iso(desde)} "
                    f"HASTA LAS {_hora_iso(hasta)} Hs DE {_fecha_iso(hasta)}")
+    if correcciones:
+        validez = (validez + " — " if validez else "") + " ".join(correcciones)
     return filas, validez
 
 
-def _tipo_por_alternancia(serie):
-    """Las Tablas de Marea dan dia, hora y altura, pero NO dicen si cada valor
-    es pleamar o bajamar. Se deduce de la forma de la curva: un valor mayor que
-    sus dos vecinos es pleamar, uno menor es bajamar. Sobre el mes entero, para
-    que los extremos de cada dia tengan vecino del dia de al lado."""
-    tipos = []
-    for i, (_, _, altura) in enumerate(serie):
-        previo = serie[i - 1][2] if i > 0 else None
-        siguiente = serie[i + 1][2] if i < len(serie) - 1 else None
-        if previo is None:
-            tipos.append("PLEAMAR" if siguiente is not None and altura > siguiente else "BAJAMAR")
-        elif siguiente is None:
-            tipos.append("PLEAMAR" if altura > previo else "BAJAMAR")
-        elif altura >= previo and altura >= siguiente:
-            tipos.append("PLEAMAR")
-        else:
-            tipos.append("BAJAMAR")
-    return tipos
+def _pronostico_desde_api():
+    import json
+    req = urllib.request.Request(API_PRONOSTICO, headers={
+        "Accept": "application/json", "User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return json.loads(resp.read().decode("utf-8"))
 
 
-def _mareas_desde_tablas():
-    """(filas, validez) desde las Tablas de Marea de Datos Abiertos. Devuelve
-    solo las de hoy, para no cambiarle el significado a table_data.txt."""
-    import urllib.parse
-    from bs4 import BeautifulSoup
-
-    hoy = ahora().date()
-    cuerpo = urllib.parse.urlencode({
-        "Localidad": LOCALIDAD_SHN,
-        "FAnio": str(hoy.year),
-        "FMes": f"{hoy.month:02d}",
-    }).encode("utf-8")
-    req = urllib.request.Request(TABLAS_MAREA, data=cuerpo, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        soup = BeautifulSoup(resp.read(), "html.parser")   # que detecte el encoding
-
-    # El mes viene partido en dos tablas (1-15 y 16-31), ambas con encabezado
-    # DIA / HORA:MIN / ALTURA (m), y el dia solo en su primera fila.
-    serie = []
-    for tabla in soup.find_all("table"):
-        filas_tabla = tabla.find_all("tr")
-        if not filas_tabla:
-            continue
-        enc = [c.get_text(" ", strip=True).upper()
-               for c in filas_tabla[0].find_all(["td", "th"])]
-        if not (len(enc) >= 3 and "DIA" in enc[0] and "HORA" in enc[1]):
-            continue
-        dia = None
-        for row in filas_tabla[1:]:
-            cols = [c.get_text(" ", strip=True) for c in row.find_all(["td", "th"])]
-            if len(cols) < 3:
-                continue
-            if cols[0].strip():
-                dia = cols[0].strip()
-            if not dia or ":" not in cols[1]:
-                continue
-            try:
-                altura = float(cols[2].replace(",", "."))   # vienen con coma
-            except ValueError:
-                continue
-            serie.append((int(dia), cols[1].strip(), altura))
-
-    serie.sort(key=lambda r: (r[0], r[1]))
-    tipos = _tipo_por_alternancia(serie)
-
-    filas = []
-    for (dia, hora, altura), tipo in zip(serie, tipos):
-        if dia == hoy.day:
-            filas.append([tipo, hora, f"{altura:.2f}", hoy.strftime("%d/%m/%Y")])
-
-    validez = ("tabla de predicción de mareas del SHN para "
-               f"{hoy.strftime('%d/%m/%Y')} — es la marea astronómica, sin "
-               "corrección por viento")
-    return filas, validez
+def _pronostico_desde_archivo():
+    """El JSON que dejo enviar_pronostico.py desde la maquina de Facundo."""
+    import json
+    with open(ARCHIVO_PRONOSTICO, "r", encoding="utf-8") as f:
+        datos = json.load(f)
+    # Avisar si quedo viejo, pero usarlo igual: las filas traen su propia fecha
+    # y el bot ya avisa solo cuando el dato esta vencido.
+    hasta = datos.get("hasta")
+    if hasta:
+        try:
+            vence = datetime.strptime(hasta[:19], "%Y-%m-%dT%H:%M:%S")
+            horas = (ahora() - vence).total_seconds() / 3600
+            if horas > 0:
+                log(f"  (el pronóstico del archivo venció hace {horas:.0f} h; "
+                    f"¿corrió enviar_pronostico.py en la compu?)")
+        except ValueError:
+            pass
+    return datos
 
 
 try:
     log("Hidrografía: pidiendo el pronóstico a la API del SHN...")
     try:
-        filas, validez = _mareas_desde_api()
-        origen = "API de pronóstico (con corrección meteorológica)"
+        datos = _pronostico_desde_api()
+        origen = "API"
     except Exception as e_api:
         log(f"Hidrografía: la API no contestó ({e_api}); "
-            f"voy a las Tablas de Marea de Datos Abiertos.")
-        filas, validez = _mareas_desde_tablas()
-        origen = "Tablas de Marea (predicción astronómica)"
+            f"uso el archivo que sube enviar_pronostico.py.")
+        datos = _pronostico_desde_archivo()
+        origen = "archivo subido desde la compu"
+
+    filas, validez = _parsear_pronostico(datos)
 
     # Si no se parseo nada NO se escribe: antes se escribia el string vacio y se
     # perdia el ultimo dato bueno, justo cuando la pagina cambiaba y era cuando
     # mas falta hacia conservarlo. El bot prefiere un dato viejo, que ya avisa
     # solo que esta viejo, antes que ninguno.
     if not filas:
-        raise RuntimeError(f"no se encontró ninguna fila de {PUERTO_BUSCADO} "
-                           f"({origen}). No se toca table_data.txt.")
+        raise RuntimeError(f"el pronóstico ({origen}) no trae filas de "
+                           f"{PUERTO_BUSCADO}. No se toca table_data.txt.")
 
     table_text = f"{PUERTO_BUSCADO}\nTipo\tHora\tAltura\tFecha\n"
     for f_ in filas:
@@ -230,6 +200,10 @@ try:
 
     log(f"Hidrografía OK por {origen} — {len(filas)} filas de {PUERTO_BUSCADO}.")
 
+except FileNotFoundError:
+    log(f"ERROR Hidrografía: no está {ARCHIVO_PRONOSTICO}. "
+        f"Hay que correr enviar_pronostico.py en la compu. "
+        f"No se tocó table_data.txt.")
 except Exception as e:
     log(f"ERROR Hidrografía: {e}\n{traceback.format_exc()}")
 
