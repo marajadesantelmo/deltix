@@ -30,3 +30,6 @@ tincho/var/
 tincho/dashboard/.env
 tincho/dashboard/.last_sync
 tincho/dashboard/sync.log
+
+# Log de enviar_pronostico.bat (tarea programada en la compu)
+enviar_pronostico.log

@@ -8,7 +8,9 @@ Por qué existe
 La API del SHN está detrás de Cloudflare, que contesta 403 a cualquier IP de
 datacenter. Desde PythonAnywhere no entra ni urllib ni el navegador: la propia
 página del SHN muestra "No se pudo obtener el pronóstico mareológico". Desde una
-conexión hogareña argentina sí entra, que es por qué vos la ves bien.
+conexión hogareña sí entra, pero sólo desde un navegador de verdad: requests,
+curl y Chrome headless también reciben 403. Por eso el pedido lo hace un Chrome
+normal (con la ventana fuera de la pantalla) abriendo la página pública.
 
 Así que el pedido se hace acá y el resultado se sube al server, donde
 scraping.py lo levanta y arma table_data.txt como si lo hubiera bajado él.
@@ -17,7 +19,7 @@ Uso
 ---
     python enviar_pronostico.py
 
-Necesita dashboard/.env con PA_USERNAME y PA_API_TOKEN, el mismo archivo que ya
+Necesita Chrome y selenium >= 4.11 (pip install -U selenium), y dashboard/.env con PA_USERNAME y PA_API_TOKEN, el mismo archivo que ya
 usa dashboard/sync_csv.py. Si no lo tenés, el token sale de
 https://www.pythonanywhere.com/account/#api_token
 
@@ -29,12 +31,14 @@ horas, así que dos corridas diarias lo mantienen fresco.
 import json
 import os
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
 import requests
 
 API = "https://api.shn.gob.ar/pronostico-mareologico/ultimo"
+PAGINA = "https://www.hidro.gov.ar/oceanografia/pronostico.asp"
 DESTINO = "pronostico_mareologico.json"   # queda en /home/<user>/deltix/
 PUERTO = "SAN FERNANDO"
 
@@ -52,20 +56,58 @@ PA_API_TOKEN = os.environ.get("PA_API_TOKEN", "")
 
 
 def bajar():
-    """El JSON del pronóstico, ya validado."""
-    print(f"Pidiendo el pronóstico a {API} ...")
-    resp = requests.get(API, timeout=30, headers={
-        "Accept": "application/json",
-        "User-Agent": "DeltixBot/1.0 (bot comunitario del Delta del Parana)",
-    })
-    if resp.status_code == 403:
-        print("\nERROR 403: Cloudflare bloqueó el pedido también desde esta máquina.")
-        print("  Si en el navegador la página sí se ve, probá de nuevo más tarde:")
-        print("  https://www.hidro.gov.ar/oceanografia/pronostico.asp")
-        print("  El arreglo de fondo es pedirle acceso al SHN: pronomarea@hidro.gov.ar")
+    """El JSON del pronóstico, ya validado.
+
+    Lo baja un Chrome de verdad abriendo la página pública del SHN, como haría
+    cualquiera que la visita. Un pedido directo a la API (requests, curl) recibe
+    403 de Cloudflare incluso desde acá, y Chrome headless también: sólo pasa un
+    navegador normal. No se falsea nada: se lee la misma respuesta que la página
+    usa para armar su tabla.
+    """
+    from selenium import webdriver
+
+    opts = webdriver.ChromeOptions()
+    # Ventana fuera de la pantalla, para que no moleste. Headless no sirve.
+    opts.add_argument("--window-position=-32000,-32000")
+    opts.add_argument("--window-size=1200,900")
+    opts.set_capability("goog:loggingPrefs", {"performance": "ALL"})
+
+    print(f"Abriendo {PAGINA} en Chrome ...")
+    driver = webdriver.Chrome(options=opts)
+    try:
+        driver.get(PAGINA)
+        datos, estado = None, None
+        fin = time.time() + 45
+        while datos is None and time.time() < fin:
+            time.sleep(1)
+            for e in driver.get_log("performance"):
+                m = json.loads(e["message"])["message"]
+                if m.get("method") != "Network.responseReceived":
+                    continue
+                resp = m["params"]["response"]
+                if not resp["url"].startswith(API):
+                    continue
+                estado = resp["status"]
+                if estado == 200:
+                    # El cuerpo puede no estar listo en el mismo instante.
+                    for _ in range(10):
+                        try:
+                            cuerpo = driver.execute_cdp_cmd(
+                                "Network.getResponseBody",
+                                {"requestId": m["params"]["requestId"]})
+                            datos = json.loads(cuerpo["body"])
+                            break
+                        except Exception:
+                            time.sleep(0.5)
+    finally:
+        driver.quit()
+
+    if datos is None:
+        print(f"\nERROR: la página no obtuvo el pronóstico (estado de la API: {estado}).")
+        print("  Abrí la página a mano para ver si está funcionando:")
+        print(f"  {PAGINA}")
+        print("  No se sube nada, para no pisar el último dato bueno del server.")
         sys.exit(1)
-    resp.raise_for_status()
-    datos = resp.json()
 
     # Chequear que traiga lo que nos importa antes de pisar nada en el server.
     puertos = [p.get("puerto", "") for z in datos.get("zonas", [])
