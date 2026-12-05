@@ -3,7 +3,16 @@ import random
 import time
 import asyncio
 from datetime import datetime
-from telegram import Update, ReplyKeyboardMarkup, ReplyKeyboardRemove, KeyboardButton
+from telegram import Update, ReplyKeyboardRemove, KeyboardButton
+from telegram import ReplyKeyboardMarkup as _ReplyKeyboardMarkup
+
+
+def ReplyKeyboardMarkup(keyboard, **opciones):
+    """Teclado de respuestas con resize_keyboard=True por defecto. Sin eso Telegram
+    lo estira al alto de un teclado común: con pocas filas cada botón queda enorme
+    y tapa la conversación en el celular."""
+    opciones.setdefault('resize_keyboard', True)
+    return _ReplyKeyboardMarkup(keyboard, **opciones)
 from telegram.ext import ContextTypes, ConversationHandler
 import os
 import re
@@ -1302,9 +1311,13 @@ def _teclado_lanchas(r, con_mapa, desde_muelle=False, ofrecer_guardar=False, ofr
     ofrece), mapa (si hay lanchas), radio, actualizar y volver."""
     filas = [[BOTON_GUARDAR_MUELLE]] if ofrecer_guardar else []
     filas += [[BOTON_BUSCAR_EN_MAPA]] if ofrecer_buscar else []
-    filas += [[BOTON_LANCHAS_MAPA]] if con_mapa and r['pasadas'] else []
+    # Mapa y radios son botones cortos: van juntos en una fila para que el teclado
+    # no tape la respuesta en el celular
     base = RADIO_MUELLE_M if desde_muelle else RADIO_LANCHAS
-    filas += [[b] for b in botones_radio(r['radio_m'], r['rio'] is not None, base=base)]
+    cortos = [BOTON_LANCHAS_MAPA] if con_mapa and r['pasadas'] else []
+    cortos += botones_radio(r['radio_m'], r['rio'] is not None, base=base)
+    if cortos:
+        filas.append(cortos)
     # Desde un muelle la alternativa es el GPS; desde el GPS, volver a tomarlo
     filas.append([KeyboardButton(BOTON_LANCHAS_CERCA if desde_muelle else BOTON_LANCHAS_ACTUALIZAR,
                                  request_location=True)])
@@ -1441,7 +1454,8 @@ def _filas_muelles(guardados):
 
 
 def _teclado_mis_muelles(guardados):
-    filas = [[PREFIJO_BORRAR_MUELLE + m['nombre']] for m in guardados]
+    botones = [PREFIJO_BORRAR_MUELLE + m['nombre'] for m in guardados]
+    filas = [botones[i:i + 2] for i in range(0, len(botones), 2)]       # de a dos por fila
     if len(guardados) > 1:
         filas.append([BOTON_BORRAR_TODOS])
     filas.append(["/colectivas", "/menu"])

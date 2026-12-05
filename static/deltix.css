@@ -486,7 +486,7 @@ main { display: flex; flex-direction: column; flex: 1; overflow: hidden; min-wid
    muestra dos renglones. Mientras el teclado está abierto el panel de botones se
    esconde, para dejarle lugar a la conversación (la clase la pone el script). */
 @media (max-width: 767px) {
-  .accesos {
+  .is-landing .accesos {
     flex-wrap: wrap;
     overflow: visible;
     -webkit-mask-image: none;
@@ -494,7 +494,18 @@ main { display: flex; flex-direction: column; flex: 1; overflow: hidden; min-wid
   }
   .teclado-abierto .accesos { display: none; }
   /* 2 renglones de 16px × 1.5 de interlineado, más 10px de margen arriba y abajo y el borde */
-  #message-input { min-height: calc(3em + 22px); }
+  .is-landing #message-input { min-height: calc(3em + 22px); }
+
+  /* Ya en la charla, la conversación manda: los accesos quedan en un solo renglón
+     que se desliza, con botones más chicos, y el cuadro de texto en un renglón */
+  .is-chat .accesos { gap: 6px; }
+  .is-chat .chip { font-size: 13px; padding: 6px 11px; }
+
+  /* Respuestas rápidas más chicas y sin la sangría del avatar: entran más por renglón */
+  .quick-replies { gap: 6px; padding-left: 0; }
+  .qr-btn { font-size: 13px; padding: 6px 11px; }
+  .qr-grupo-titulo { font-size: 12px; }
+  .qr-grupo-titulo:not(:first-child) { padding-top: 6px; }
 }
 
 /* ── Portada (escritorio, antes del primer mensaje) ── */
