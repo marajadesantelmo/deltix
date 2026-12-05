@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="/static/iconos/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/deltix.css?v={{ css_v }}">
   <script>
     // Tema elegido a mano (claro/oscuro). Va en el <head> para aplicarlo antes de
@@ -34,7 +34,7 @@
     <img src="/img/bot_icon.png" alt="Deltix" class="header-avatar">
     <div class="header-brand">
       <div class="header-title">Deltix</div>
-      <div class="header-sub">El bot del humedal · Delta del Paraná</div>
+      <div class="header-sub">bot_del_humedal · delta_del_paraná</div>
     </div>
     <div class="header-acciones">
       <button class="btn-header solo-escritorio" onclick="abrirModal('sugerencia')">💡 Sugerí algo</button>
@@ -263,7 +263,7 @@
       </div>
       <p class="modal-texto">
         Marcá los muelles donde tomás la lancha: el de tu casa, el de amigos, un recreo.
-        En «Lanchas cerca de mí» vas a tener un botón para cada uno y ver qué colectivas pasan por ahí, sin usar el GPS.
+        Al calcular el horario de las colectivas vas a tener un botón para cada uno y ver qué lanchas pasan por ahí, sin usar el GPS.
         Quedan guardados solo en este dispositivo.
       </p>
 
@@ -310,8 +310,8 @@
       <!-- Portada (escritorio, antes del primer mensaje) -->
       <div id="landing-hero">
         <img src="/img/bot_icon.png" alt="" class="landing-avatar">
-        <h1 class="landing-title">Deltix</h1>
-        <p class="landing-sub">El bot del humedal · Delta del Paraná</p>
+        <h1 class="oculto-visual">Deltix</h1>   <!-- sin texto visible: lo dice la imagen; queda para lectores de pantalla y buscadores -->
+        <p class="landing-sub">bot_del_humedal · delta_del_paraná</p>
       </div>
 
       <!-- Mensajes -->
@@ -331,7 +331,8 @@
       <!-- Barra de escritura con los accesos rápidos -->
       <div class="input-bar">
         <nav class="accesos" aria-label="Accesos rápidos">
-          <button class="chip" onclick="sendQuick('mareas')">🌊 Mareas</button>
+          <button class="chip" onclick="sendQuick('mareas')">📈 Mareas INA</button>
+          <button class="chip" onclick="sendQuick('hidrografia')">⚓️ Mareas Hidrografía</button>
           <button class="chip" onclick="sendQuick('colectivas')">⛵ Colectivas</button>
           <button class="chip" onclick="sendQuick('clima')">🌤️ Clima</button>
           <button class="chip" onclick="sendQuick('windguru')">💨 Windgurú</button>
@@ -342,8 +343,9 @@
         <form class="input-form" id="chat-form">
           <textarea id="message-input" rows="1" placeholder="Preguntá sobre el Delta del Paraná..." aria-label="Escribí tu consulta"></textarea>
           <button type="submit" class="send-btn" id="send-btn" aria-label="Enviar">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 19V5M5 12l7-7 7 7"/>
+            <!-- Avión de papel del Deltix original -->
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" style="transform:rotate(-45deg)" aria-hidden="true">
+              <path d="M3.478 2.405a.75.75 0 00-.926.94l2.432 7.905H13.5a.75.75 0 010 1.5H4.984l-2.432 7.905a.75.75 0 00.926.94 60.519 60.519 0 0018.445-8.986.75.75 0 000-1.218A60.517 60.517 0 003.478 2.405z"/>
             </svg>
           </button>
         </form>
@@ -353,9 +355,6 @@
 
   <!-- Pie -->
   <footer class="pie">
-    <a href="https://pymetech.com.ar" target="_blank" rel="noopener" class="pie-enlace pie-escritorio">
-      Bots a medida: PyMeTech ↗
-    </a>
     <a href="mailto:marajadesantelmo@gmail.com" class="pie-enlace pie-escritorio">
       ✉️ Contactar al equipo Deltix
     </a>
@@ -650,7 +649,8 @@
     }
     function botonRapido(label, sugerencia) {
       const btn = document.createElement('button');
-      btn.className = 'qr-btn' + (sugerencia ? ' suggest-btn' : '');
+      btn.className = 'qr-btn' + (sugerencia ? ' suggest-btn' : '') +
+                      (label === CHIP_CALCULAR || label === CHIP_GUARDAR_MUELLE || label === CHIP_BUSCAR_EN_MAPA ? ' qr-btn--destacado' : '');
       btn.textContent = label;
       btn.onclick = () => sendQuick(label);
       return btn;
@@ -659,7 +659,21 @@
       const qrRow = document.createElement('div');
       qrRow.className = 'quick-replies';
       chips.forEach(label => {
-        if (label === CHIP_MIS_MUELLES) muelles.forEach(m => qrRow.appendChild(botonRapido(chipDeMuelle(m))));
+        // "§Título" corta la fila: lo que sigue va en otro renglón, con su título
+        if (label.startsWith(SEPARADOR_CHIPS)) {
+          const titulo = document.createElement('div');
+          titulo.className = 'qr-grupo-titulo';
+          titulo.textContent = label.slice(SEPARADOR_CHIPS.length).trim();
+          qrRow.appendChild(titulo);
+          return;
+        }
+        // "⭐ Mis muelles" y los "📌 <muelle>" aparecen solo si hay muelles guardados
+        // La oferta de guardar el muelle se va cuando ya se guardó
+        if (label === CHIP_GUARDAR_MUELLE && !ubicacionParaGuardar) return;
+        if (label === CHIP_MIS_MUELLES) {
+          if (!muelles.length) return;
+          muelles.forEach(m => qrRow.appendChild(botonRapido(chipDeMuelle(m))));
+        }
         qrRow.appendChild(botonRapido(label, label.includes('Suger')));
       });
       return qrRow;
@@ -795,13 +809,16 @@
 
     // extraPromesa: datos que tardan en llegar y viajan con el mensaje (la ubicación
     // de "Lanchas cerca"). Se esperan con el mensaje ya en pantalla y el "escribiendo...".
-    async function submit(extraPromesa) {
+    // introBot: mensaje del bot que aparece apenas se manda el del usuario, antes de
+    // la respuesta del servidor.
+    async function submit(extraPromesa, introBot) {
       const text = input.value.trim();
       if (!text) return;
       transitionToChat();
       input.value = ''; input.style.height = 'auto';
       sendBtn.disabled = true;
       addMessage('user', text);
+      if (introBot) addMessage('bot', introBot);
       addTyping();
 
       try {
@@ -815,6 +832,7 @@
         removeTyping();
         addMessage('bot', data.reply || '', data.images || [], data.quick_replies || [], data.footer_text || '',
                    data.note || '', data.mapa || null, extra.muelle || null);
+        if (extra.ubicacion) ofrecerGuardarMuelle(extra.ubicacion, data.quick_replies || [], data.muelle_guardable);
       } catch {
         removeTyping();
         addMessage('bot', 'Error de conexión. Intentá de nuevo.');
@@ -901,6 +919,12 @@
     const PREFIJO_MUELLE = CONFIG_MUELLES.prefijo + ' ';
     const CHIP_MIS_MUELLES = CONFIG_MUELLES.boton;
     const LARGO_NOMBRE_MUELLE = CONFIG_MUELLES.largo_nombre;
+    const CHIP_CALCULAR = CONFIG_MUELLES.calcular;
+    const SEPARADOR_CHIPS = CONFIG_MUELLES.separador;
+    const RADIO_MUELLE_M = CONFIG_MUELLES.radio_muelle;
+    const CHIP_GUARDAR_MUELLE = '⭐ Guardar como mi muelle';
+    const CHIP_BUSCAR_EN_MAPA = CONFIG_MUELLES.buscar_en_mapa;
+    const CLAVE_INTRO_CALCULAR = 'deltix_intro_calcular';
     const CLAVE_MUELLES = 'deltix_muelles';
     const MAX_MUELLES = 8;
     const redondear = x => Math.round(x * 1e6) / 1e6;
@@ -1117,7 +1141,8 @@
       if (nombreOcupado(nombre)) { avisoMuelles('Ya tenés un muelle con ese nombre.', true); campo.focus(); return; }
       muelles.push({ nombre, lat: redondear(muelleNuevo.lat), lon: redondear(muelleNuevo.lon) });
       cancelarMuelleNuevo();
-      avisoGuardado(`Listo: en «Lanchas cerca de mí» vas a ver el botón «${chipDeMuelle({ nombre })}».`);
+      avisoGuardado(`Listo: en Colectivas vas a ver el botón «${chipDeMuelle({ nombre })}».`);
+      ubicacionParaGuardar = null;
       actualizarMuelles();
     }
     document.getElementById('muelle-nombre').addEventListener('keydown', e => {
@@ -1191,6 +1216,43 @@
       aviso.textContent = texto;
       aviso.classList.toggle('form-aviso--error', !!error);
     }
+    // ── Después de un cálculo con el GPS: ofrecer guardar ese lugar ─────────────
+    // Si la ubicación no cae cerca de ningún muelle guardado, el bot ofrece guardarla
+    // en "Mis muelles" para consultar la próxima vez sin GPS. Los botones del cálculo
+    // siguen debajo de la oferta.
+    function distanciaM(a, b) {
+      const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+      return 2 * 6371000 * Math.asin(Math.sqrt(h));
+    }
+    let ubicacionParaGuardar = null;
+    function ofrecerGuardarMuelle(u, chipsDelCalculo, guardable) {
+      if (muelles.length >= MAX_MUELLES) return;
+      if (muelles.some(m => distanciaM(m, u) <= RADIO_MUELLE_M)) return;   // ya lo tiene guardado
+      const otros = chipsDelCalculo.filter(c => c !== CHIP_GUARDAR_MUELLE && c !== CHIP_BUSCAR_EN_MAPA);
+      // Sin recorridos de colectivas a menos de 1 km (la persona no está en su muelle,
+      // o está lejos del Delta): no tiene sentido guardar este lugar, se ofrece el mapa.
+      if (guardable === false) {
+        ubicacionParaGuardar = null;
+        addMessage('bot', 'Por donde estás no pasa ninguna lancha colectiva a menos de 1 km 🤔\n' +
+                          '¿Tu muelle está en otro lado? Buscalo en el mapa y guardalo: así te calculo ' +
+                          'el horario para ese muelle.',
+                   [], [CHIP_BUSCAR_EN_MAPA].concat(otros));
+        return;
+      }
+      ubicacionParaGuardar = { lat: u.lat, lon: u.lon };
+      addMessage('bot', '¿Querés guardar esta ubicación en «' + CHIP_MIS_MUELLES + '»? ' +
+                        'Así la próxima vez lo calculo directo para tu muelle, sin usar el GPS.',
+                 [], [CHIP_GUARDAR_MUELLE].concat(otros));
+    }
+    async function guardarUbicacionComoMuelle() {
+      if (!ubicacionParaGuardar) return;
+      const u = ubicacionParaGuardar;
+      await abrirMuelles();
+      avisoMuelles('Si hace falta, arrastrá el alfiler azul hasta el muelle. Ponele un nombre y guardalo.');
+      ponerMarcaNueva(u.lat, u.lon, 16);
+    }
+
     function avisoGuardado(texto) {
       if (guardarMuelles()) avisoMuelles(texto);
       else avisoMuelles('Este navegador no deja guardar datos (¿modo privado?): ' +
@@ -1202,10 +1264,24 @@
         abrirMuelles();
         return;
       }
+      if (text === CHIP_GUARDAR_MUELLE) {
+        guardarUbicacionComoMuelle();
+        return;
+      }
+      if (text === CHIP_BUSCAR_EN_MAPA) {     // abre el mapa de muelles para marcarlo a mano
+        abrirMuelles().then(() => avisoMuelles('Buscá tu muelle en el mapa y tocalo para marcarlo. Después ponele un nombre y guardalo.'));
+        return;
+      }
       if (esBotonLanchasCerca(text)) {
         input.value = text;
         if (isTouchDevice()) input.blur();
-        submit(datosLanchasCerca(text));   // la ubicación se pide ya, dentro del toque
+        // La primera vez que se usa el cálculo, el bot cuenta antes qué va a hacer
+        let intro = null;
+        if (text === CHIP_CALCULAR && !leerPreferencia(CLAVE_INTRO_CALCULAR)) {
+          intro = 'Te voy a calcular a qué horario aproximadamente debería pasar alguna lancha por tu muelle 🚤';
+          guardarPreferencia(CLAVE_INTRO_CALCULAR, '1');
+        }
+        submit(datosLanchasCerca(text), intro);   // la ubicación se pide ya, dentro del toque
         return;
       }
       if (text.includes('Sumá tu emprendimiento')) {

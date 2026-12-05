@@ -61,6 +61,12 @@ HANDLER_RESPONSE_TYPES = {
     "lanchas_radio":           "colectivas",
     "lanchas_mapa":            "colectivas",
     "lanchas_pedir_ubicacion": "colectivas",
+    "lanchas_muelle":              "colectivas",
+    "mis_muelles":                 "colectivas",
+    "guardar_muelle_pedir_nombre": "colectivas",
+    "guardar_muelle_nombre":       "colectivas",
+    "borrar_muelle":               "colectivas",
+    "buscar_muelle_en_mapa":       "colectivas",
     "agenda_rio":       "agenda",
     "amanita":          "agenda",
     "alfareria":        "agenda",
@@ -190,7 +196,8 @@ COMANDOS_MSG = (
     "/windguru — pronóstico de viento\n"
     "/hidrografia — altura del río\n"
     "/colectivas — horarios de lanchas colectivas\n"
-    "/cerca — lanchas que pasan cerca de vos\n"
+    "/cerca — a qué hora pasa una lancha por tu muelle\n"
+    "/muelles — tus muelles guardados\n"
     "/tarifas — tarifas de lanchas colectivas\n"
     "/almaceneras — lanchas almacén\n"
     "/agenda — agenda del río\n"
@@ -582,6 +589,7 @@ if __name__ == '__main__':
         wrap_handler_with_tracking(CommandHandler('mensajear', mensaje_trigger)),
         wrap_handler_with_tracking(CommandHandler('colectivas', colectivas)),
         wrap_handler_with_tracking(CommandHandler('cerca', lanchas_pedir_ubicacion)),
+        wrap_handler_with_tracking(CommandHandler('muelles', mis_muelles)),
         wrap_handler_with_tracking(CommandHandler(['tarifas', 'tarifa'], tarifas_colectivas)),
         wrap_handler_with_tracking(CommandHandler('agenda', agenda_rio)),
         wrap_handler_with_tracking(CommandHandler('almaceneras', almaceneras)),
@@ -609,6 +617,14 @@ if __name__ == '__main__':
         wrap_handler_with_tracking(MessageHandler(filters.Regex('^\U0001F4CF'), lanchas_radio)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex('^\U0001F5FA'), lanchas_mapa)),
         wrap_handler_with_tracking(MessageHandler(FILTRO_PIDE_LANCHAS_CERCA, lanchas_pedir_ubicacion)),
+        # Muelles favoritos: "📌 <nombre>", "⭐ Mis muelles", "⭐ Guardar como mi muelle"
+        # y "🗑️ Borrar ...". Antes que los regex genéricos, para que un muelle llamado
+        # "Mareas" o "Casa de la agenda" no dispare otra cosa.
+        wrap_handler_with_tracking(MessageHandler(filters.Regex('^\U0001F4CC'), lanchas_muelle)),
+        wrap_handler_with_tracking(MessageHandler(filters.Regex('^\u2B50\uFE0F? ?Mis muelles$'), mis_muelles)),
+        wrap_handler_with_tracking(MessageHandler(filters.Regex('^\u2B50\uFE0F? ?Guardar'), guardar_muelle_pedir_nombre)),
+        wrap_handler_with_tracking(MessageHandler(filters.Regex('^\U0001F5D1\uFE0F? ?Borrar'), borrar_muelle)),
+        wrap_handler_with_tracking(MessageHandler(filters.Regex('^\U0001F50E'), buscar_muelle_en_mapa)),
         # Menú: va PRIMERO para que pedirlo dispare el menú real y no el LLM,
         # que improvisaba una lista de comandos incompleta.
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)^[\s¿¡]*(men[uú]|opciones|comandos|ayuda|help)[\s!?.¿¡]*$'), menu)),
@@ -736,6 +752,7 @@ if __name__ == '__main__':
             ANSWER_colectivas: [MessageHandler(filters.TEXT & ~filters.COMMAND, answer_colectivas)],
             ANSWER_suscribirme: [MessageHandler(filters.Regex(r'(?i)^(mareas|hidrograf[ií]a|windgur[uú])$'), answer_suscribirme)],
             ANSWER_agenda: [MessageHandler(filters.TEXT & ~filters.COMMAND, answer_agenda)],
+            ANSWER_nombre_muelle: [MessageHandler(filters.TEXT & ~filters.COMMAND, guardar_muelle_nombre)],
             ConversationHandler.TIMEOUT: [MessageHandler(filters.TEXT & ~filters.COMMAND, timeout_handler),
                                           CommandHandler('start', timeout_handler),
                                           CommandHandler('menu', timeout_handler)],

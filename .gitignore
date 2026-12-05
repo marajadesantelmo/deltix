@@ -11,6 +11,7 @@ user_experience_backup.csv
 subscribers_mareas_backup.csv
 subscribers_windguru_backup.csv
 *.csv
+colectivas_intro_vista.txt
 
 # Archivos generados por el servidor (no trackear)
 marea.png
@@ -30,3 +31,4 @@ tincho/var/
 tincho/dashboard/.env
 tincho/dashboard/.last_sync
 tincho/dashboard/sync.log
+.venv/

@@ -318,6 +318,16 @@ def distancia_texto(metros):
 # ── Radio de búsqueda, botones y pedidos escritos (los usan la web y Telegram) ──
 
 RADIOS = [600, 1000, 2000, 3000]          # los que ofrecen los botones de ampliar
+# Un lugar sirve como muelle favorito si pasa algún recorrido de colectiva a esta
+# distancia. Si no, en vez de ofrecer guardarlo se ofrece buscar el muelle en el mapa.
+RADIO_PARA_GUARDAR_M = 1000
+BOTON_BUSCAR_EN_MAPA = "🔎 Buscar mi muelle en el mapa"
+
+
+def hay_recorridos_cerca(lat, lon, radio_m=RADIO_PARA_GUARDAR_M):
+    """True si algún recorrido de lancha colectiva pasa a menos de radio_m del punto."""
+    _cargar()
+    return bool(_recorridos_cercanos(lat, lon, radio_m))
 # Muelles favoritos (solo en la web). Desde un muelle se busca más cerca: el muelle
 # está sobre el río, y con 600 m entran lanchas que pasan por otro río o arroyo.
 RADIO_MUELLE_M = 200

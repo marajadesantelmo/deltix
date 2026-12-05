@@ -15,8 +15,10 @@ from interislena_museo import texto_museo
 from tarifas_colectivas import texto_tarifas
 from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, VIGENCIA_UBICACION_MIN, aviso_precision,
                               botones_radio, pide_lanchas_cerca, proximas_lanchas, radio_en_texto,
-                              radio_texto, texto_de_resultado)
+                              radio_texto, texto_de_resultado, RADIO_MUELLE_M,
+                              hay_recorridos_cerca, BOTON_BUSCAR_EN_MAPA)
 from mapa_lanchas import png as mapa_png
+import muelles_telegram as muelles_db
 from hora_local import ahora
 from niveles_agua import frase
 from mareas_frescura import aviso_tabla_vieja, aviso_png_viejo
@@ -27,7 +29,7 @@ if os.path.exists('/home/facundol/deltix/'):
 else:
         base_path = ''
 
-ANSWER_charlar, ANSWER_meme, ANSWER_colaborar, ANSWER_mensajear, ANSWER_informacion, ANSWER_mareas_suscribir, ANSWER_windguru_suscribir, ANSWER_desuscribir, ANSWER_meme2, ANSWER_charlar_windguru, ANSWER_colectivas, ANSWER_jilguero, ANSWER_interislena, ANSWER_lineasdelta, ANSWER_direction, ANSWER_schedule, ANSWER_almacenera_select, ANSWER_hidrografia_suscribir, ANSWER_suscribirme, ANSWER_agenda = range(20)
+ANSWER_charlar, ANSWER_meme, ANSWER_colaborar, ANSWER_mensajear, ANSWER_informacion, ANSWER_mareas_suscribir, ANSWER_windguru_suscribir, ANSWER_desuscribir, ANSWER_meme2, ANSWER_charlar_windguru, ANSWER_colectivas, ANSWER_jilguero, ANSWER_interislena, ANSWER_lineasdelta, ANSWER_direction, ANSWER_schedule, ANSWER_almacenera_select, ANSWER_hidrografia_suscribir, ANSWER_suscribirme, ANSWER_agenda, ANSWER_nombre_muelle = range(21)
 
 
 # Paths
@@ -94,7 +96,8 @@ def generate_main_menu():
             "- <b>/hidrografia </b>   <i> mareas hidrografia</i>\n"
             "- <b>/windguru </b>   <i> pronóstico del clima de windgurú</i>\n"
             "- <b>/colectivas </b>   <i> horarios lanchas colectivas &#128337</i>\n"
-            "- <b>/cerca </b>   <i> lanchas que pasan cerca de vos 📍</i>\n"
+            "- <b>/cerca </b>   <i> a qué hora pasa una lancha por tu muelle 📍</i>\n"
+            "- <b>/muelles </b>   <i> tus muelles guardados ⭐</i>\n"
             "- <b>/tarifas </b>   <i> tarifas lanchas colectivas &#128178</i>\n"
             "- <b>/agenda </b>   <i> agenda del río 🌿</i>\n"
             "- <b>/almaceneras </b>   <i> lanchas almaceneras &#128676</i>\n"
@@ -1018,7 +1021,7 @@ async def answer_informacion(update: Update, context: ContextTypes.DEFAULT_TYPE)
     '''
     user_response = update.message.text.lower()
     if user_response == 'si':
-        await update.message.reply_text("Estoy desarrollado en código python por Facu, vecino de 1era sección de la isla, y los diseños tan lindos están hechos por Eli. Si querés decirle algo lo podés mensajear. Se aceptan mensajitos de aliento, sugerencias o cualquier comentario :) También les podés pedir que te desarrollen un bot para tu emprendimiento...",
+        await update.message.reply_text("Estoy desarrollado en código python por Facu, vecino de 1era sección de la isla, y Felipe. Los diseños tan lindos están hechos por Eli. Si querés decirles algo los podés mensajear. Se aceptan mensajitos de aliento, sugerencias o cualquier comentario :) También les podés pedir que te desarrollen un bot para tu emprendimiento...",
                                         parse_mode='HTML',
                                         reply_markup=ReplyKeyboardMarkup(
                                             [["/mensajear", "/colaborar", "/menu"], ["/charlar", "/mareas", "/memes"]],
@@ -1070,6 +1073,9 @@ TIP_TARIFAS = "💲 Para ver las tarifas de las lanchas colectivas escribí /tar
 # Se guarda en un CSV propio y no en context.user_data porque eso se pierde
 # cuando el bot reinicia, y la gente vuelve a consultar días después.
 colectivas_ultima_path = base_path + 'colectivas_ultima.csv'
+# Quiénes ya vieron la explicación del cálculo por muelle (un user_id por línea,
+# sin ubicaciones): la primera vez el bot cuenta qué va a hacer, como en la web.
+colectivas_intro_path = base_path + 'colectivas_intro_vista.txt'
 
 # Las consultas que se pueden contestar completas. La clave es la etiqueta: lo
 # que dice el botón y lo que queda guardado. Son las combinaciones que ofrece el
@@ -1241,8 +1247,8 @@ async def responder_colectiva(update: Update, context: ContextTypes.DEFAULT_TYPE
     return ConversationHandler.END
 
 
-# ── Lanchas cerca de mí ──────────────────────────────────────────────────────
-# Con el botón "📍 Lanchas cerca de mí" la persona comparte su ubicación (Telegram
+# ── Calcular horario en que pasa por mi muelle (antes "Lanchas cerca de mí") ──
+# Con el botón "📍 Calcular horario en que pasa por mi muelle" la persona comparte su ubicación (Telegram
 # la pide con un botón propio) y el bot contesta qué lanchas pasan cerca y a qué
 # hora más o menos, según el día y la temporada (ver proximas_lanchas.py).
 # Los botones "📏 Ampliar a 1 km" recalculan con un radio más grande usando la
@@ -1253,9 +1259,36 @@ async def responder_colectiva(update: Update, context: ContextTypes.DEFAULT_TYPE
 # (context.user_data) y la respuesta se manda con reply_text y no con
 # tracked_reply, para que el río y la distancia no queden en el historial de chats
 # de MySQL. El log de interacciones registra el tipo "colectivas", sin el texto.
-BOTON_LANCHAS_CERCA = "📍 Lanchas cerca de mí"
+# Mismo texto que en la web. Empieza con 📍 porque así lo reconoce FILTRO_PIDE_LANCHAS_CERCA
+# en los clientes que mandan el botón como texto.
+BOTON_LANCHAS_CERCA = "📍 Calcular horario en que pasa por mi muelle"
 BOTON_LANCHAS_ACTUALIZAR = "📍 Actualizar ubicación"
 BOTON_LANCHAS_MAPA = "🗺️ Mapa"
+BOTON_MIS_MUELLES = "⭐ Mis muelles"
+BOTON_GUARDAR_MUELLE = "⭐ Guardar como mi muelle"
+PREFIJO_BORRAR_MUELLE = "🗑️ Borrar "
+BOTON_BORRAR_TODOS = "🗑️ Borrar todos mis muelles"
+TITULO_TABLAS_FLUVIAL = "Horarios de salida y llegada a la Fluvial de Tigre"
+INTRO_CALCULAR = "Te voy a calcular a qué horario aproximadamente debería pasar alguna lancha por tu muelle 🚤"
+
+
+def _primera_vez_calcular(user_id):
+    """True la primera vez que este usuario usa el cálculo por muelle, y lo anota."""
+    if user_id is None:
+        return False
+    try:
+        vistos = set()
+        if os.path.exists(colectivas_intro_path):
+            with open(colectivas_intro_path, encoding='utf-8') as f:
+                vistos = {linea.strip() for linea in f}
+        if str(user_id) in vistos:
+            return False
+        with open(colectivas_intro_path, 'a', encoding='utf-8') as f:
+            f.write(f"{user_id}\n")
+        return True
+    except Exception as e:
+        print(f"No se pudo leer o anotar la explicación del cálculo por muelle: {e}")
+        return False
 
 
 def _teclado_pedir_ubicacion():
@@ -1264,11 +1297,17 @@ def _teclado_pedir_ubicacion():
         one_time_keyboard=True, input_field_placeholder="Compartí tu ubicación")
 
 
-def _teclado_lanchas(r, con_mapa):
-    """Botones después de una respuesta: mapa (si hay lanchas), radio, actualizar y volver."""
-    filas = [[BOTON_LANCHAS_MAPA]] if con_mapa and r['pasadas'] else []
-    filas += [[b] for b in botones_radio(r['radio_m'], r['rio'] is not None)]
-    filas.append([KeyboardButton(BOTON_LANCHAS_ACTUALIZAR, request_location=True)])
+def _teclado_lanchas(r, con_mapa, desde_muelle=False, ofrecer_guardar=False, ofrecer_buscar=False):
+    """Botones después de una respuesta: guardar muelle o buscarlo en el mapa (si se
+    ofrece), mapa (si hay lanchas), radio, actualizar y volver."""
+    filas = [[BOTON_GUARDAR_MUELLE]] if ofrecer_guardar else []
+    filas += [[BOTON_BUSCAR_EN_MAPA]] if ofrecer_buscar else []
+    filas += [[BOTON_LANCHAS_MAPA]] if con_mapa and r['pasadas'] else []
+    base = RADIO_MUELLE_M if desde_muelle else RADIO_LANCHAS
+    filas += [[b] for b in botones_radio(r['radio_m'], r['rio'] is not None, base=base)]
+    # Desde un muelle la alternativa es el GPS; desde el GPS, volver a tomarlo
+    filas.append([KeyboardButton(BOTON_LANCHAS_CERCA if desde_muelle else BOTON_LANCHAS_ACTUALIZAR,
+                                 request_location=True)])
     filas.append(["/colectivas", "/menu"])
     return ReplyKeyboardMarkup(filas, one_time_keyboard=True,
                                input_field_placeholder="Mapa, ampliar, actualizar o volver")
@@ -1278,25 +1317,56 @@ async def lanchas_pedir_ubicacion(update: Update, context: ContextTypes.DEFAULT_
     '''
     Pide la ubicación para buscar las lanchas cercanas (comando /cerca o pedido escrito)
     '''
+    usuario = update.effective_user.id if update.effective_user else None
+    intro = INTRO_CALCULAR + "\n\n" if _primera_vez_calcular(usuario) else ""
     await update.message.reply_text(
-        "📍 Para decirte qué lanchas pasan cerca necesito tu ubicación: tocá el botón "
-        f"«{BOTON_LANCHAS_CERCA}» de abajo y aceptá compartirla. La uso solo para esta "
-        "respuesta y no la guardo.\n\n"
-        "Si el botón no aparece (en Telegram de computadora, por ejemplo), mandala con el "
-        "clip 📎 → Ubicación.",
+        intro +
+        "📍 Para calcularlo necesito la ubicación de tu muelle: tocá el botón "
+        f"«{BOTON_LANCHAS_CERCA}» de abajo y aceptá compartirla. La uso para esta respuesta "
+        "y no la guardo, salvo que después me pidas guardarla en «⭐ Mis muelles».\n\n"
+        "Si no estás en el muelle, o el botón no aparece (en Telegram de computadora, por "
+        "ejemplo), mandá la ubicación con el clip 📎 → Ubicación y mové el alfiler hasta el muelle.",
         reply_markup=_teclado_pedir_ubicacion())
     return ConversationHandler.END
 
 
 async def _responder_lanchas_cerca(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     u = context.user_data['lanchas_ubicacion']
-    radio = context.user_data.get('lanchas_radio', RADIO_LANCHAS)
+    muelle = u.get('muelle')          # nombre del muelle favorito, o None si es el GPS
+    # Desde un muelle el radio arranca más chico (como en la web) y se recuerda aparte
+    # del que se eligió para el GPS.
+    clave_radio = 'lanchas_radio_muelle' if muelle else 'lanchas_radio'
+    radio = context.user_data.get(clave_radio, RADIO_MUELLE_M if muelle else RADIO_LANCHAS)
     # El cálculo recorre unos miles de puntos: en otro hilo, para no frenar al bot.
     r = await asyncio.to_thread(proximas_lanchas, u['lat'], u['lon'],
                                 momento=update.message.date, radio_m=radio)
-    texto = texto_de_resultado(r) + aviso_precision(u['precision'])
+    texto = texto_de_resultado(r, muelle=muelle) + aviso_precision(u['precision'])
     context.user_data['lanchas_resultado'] = r       # para dibujar el mapa si lo pide
-    await update.message.reply_text(texto, reply_markup=_teclado_lanchas(r, con_mapa=True))
+
+    # Después de un cálculo con el GPS: si ese lugar no es ya uno de sus muelles,
+    # se ofrece guardarlo para la próxima. Si la base no responde, no se ofrece.
+    ofrecer = buscar = False
+    if not muelle and update.effective_user:
+        guardados = await asyncio.to_thread(muelles_db.listar, update.effective_user.id)
+        ofrecer = (guardados is not None and len(guardados) < muelles_db.MAX_MUELLES
+                   and not muelles_db.cerca_de_alguno(guardados, u['lat'], u['lon'], RADIO_MUELLE_M))
+        # Sin recorridos de colectivas a menos de 1 km no tiene sentido guardar este
+        # lugar: se ofrece marcar el muelle a mano en el mapa de Telegram.
+        if ofrecer and not await asyncio.to_thread(hay_recorridos_cerca, u['lat'], u['lon']):
+            ofrecer, buscar = False, True
+    if buscar:
+        context.user_data.pop('muelle_para_guardar', None)
+        texto += ("\n\n🤔 Por donde estás no pasa ninguna lancha colectiva a menos de 1 km. "
+                  f"¿Tu muelle está en otro lado? Tocá «{BOTON_BUSCAR_EN_MAPA}» y te explico cómo marcarlo.")
+    elif ofrecer:
+        context.user_data['muelle_para_guardar'] = {'lat': u['lat'], 'lon': u['lon']}
+        texto += (f"\n\n⭐ ¿Querés guardar esta ubicación en «{BOTON_MIS_MUELLES}»? Así la próxima "
+                  f"vez lo calculo directo para tu muelle, sin compartir la ubicación. "
+                  f"Tocá «{BOTON_GUARDAR_MUELLE}».")
+    else:
+        context.user_data.pop('muelle_para_guardar', None)
+    await update.message.reply_text(texto, reply_markup=_teclado_lanchas(
+        r, con_mapa=True, desde_muelle=bool(muelle), ofrecer_guardar=ofrecer, ofrecer_buscar=buscar))
     return ConversationHandler.END
 
 
@@ -1317,11 +1387,12 @@ async def lanchas_mapa(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
         print(f"[lanchas cerca] no se pudo dibujar el mapa: {e}")
         imagen = None
     # Sin Pillow (o si el dibujo falla) no hay imagen: se avisa con los mismos botones.
+    teclado = _teclado_lanchas(r, con_mapa=False, desde_muelle=bool(u.get('muelle')),
+                               ofrecer_guardar='muelle_para_guardar' in context.user_data)
     if imagen:
-        await update.message.reply_photo(imagen, reply_markup=_teclado_lanchas(r, con_mapa=False))
+        await update.message.reply_photo(imagen, reply_markup=teclado)
     else:
-        await update.message.reply_text("No pude dibujar el mapa esta vez.",
-                                        reply_markup=_teclado_lanchas(r, con_mapa=False))
+        await update.message.reply_text("No pude dibujar el mapa esta vez.", reply_markup=teclado)
     return ConversationHandler.END
 
 
@@ -1333,6 +1404,10 @@ async def lanchas_cerca(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
     context.user_data['lanchas_ubicacion'] = {
         'lat': loc.latitude, 'lon': loc.longitude,
         'precision': loc.horizontal_accuracy, 'cuando': time.time()}
+    # El botón de Telegram manda la ubicación sin pasar antes por el bot: la
+    # explicación de la primera vez sale acá, antes del resultado.
+    if _primera_vez_calcular(update.effective_user.id if update.effective_user else None):
+        await update.message.reply_text(INTRO_CALCULAR)
     return await _responder_lanchas_cerca(update, context)
 
 
@@ -1340,10 +1415,12 @@ async def lanchas_radio(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
     '''
     Botones "📏 Ampliar a 1 km" / "📏 Volver a 600 m": recalcula con otro radio
     '''
-    radio = radio_en_texto(update.message.text) or RADIO_LANCHAS
-    context.user_data['lanchas_radio'] = radio
     u = context.user_data.get('lanchas_ubicacion')
-    if not u or time.time() - u['cuando'] > VIGENCIA_UBICACION_MIN * 60:
+    desde_muelle = bool(u and u.get('muelle'))
+    radio = radio_en_texto(update.message.text) or (RADIO_MUELLE_M if desde_muelle else RADIO_LANCHAS)
+    context.user_data['lanchas_radio_muelle' if desde_muelle else 'lanchas_radio'] = radio
+    # La ubicación del GPS vence; la de un muelle guardado no (el muelle no se mueve)
+    if not u or (not desde_muelle and time.time() - u['cuando'] > VIGENCIA_UBICACION_MIN * 60):
         context.user_data.pop('lanchas_ubicacion', None)
         await update.message.reply_text(
             f"Listo, busco hasta {radio_texto(radio)}. Mandame de nuevo tu ubicación con el botón "
@@ -1353,25 +1430,183 @@ async def lanchas_radio(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
     return await _responder_lanchas_cerca(update, context)
 
 
+# ── Muelles favoritos (en MySQL, ver muelles_telegram.py) ─────────────────────
+# Igual que en la web: después de calcular con el GPS, el bot ofrece guardar ese
+# lugar con un nombre; después, "📌 <nombre>" calcula para ese muelle sin compartir
+# la ubicación. "⭐ Mis muelles" (o /muelles) los lista y deja borrarlos.
+def _filas_muelles(guardados):
+    """Botones "📌 <nombre>", de a dos por fila."""
+    botones = [muelles_db.boton(m['nombre']) for m in guardados]
+    return [botones[i:i + 2] for i in range(0, len(botones), 2)]
+
+
+def _teclado_mis_muelles(guardados):
+    filas = [[PREFIJO_BORRAR_MUELLE + m['nombre']] for m in guardados]
+    if len(guardados) > 1:
+        filas.append([BOTON_BORRAR_TODOS])
+    filas.append(["/colectivas", "/menu"])
+    return ReplyKeyboardMarkup(filas, one_time_keyboard=True, input_field_placeholder="Borrar o volver")
+
+
+async def lanchas_muelle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    '''
+    Botón "📌 <nombre>": próximas lanchas que pasan por ese muelle favorito
+    '''
+    guardados = await asyncio.to_thread(muelles_db.listar, update.effective_user.id)
+    m = muelles_db.buscar(guardados, update.message.text)
+    if not m:
+        await update.message.reply_text(
+            "No encuentro ese muelle entre los tuyos. Tocá el botón de abajo y compartí la ubicación "
+            "de tu muelle: después te ofrezco guardarlo.",
+            reply_markup=_teclado_pedir_ubicacion())
+        return ConversationHandler.END
+    context.user_data['lanchas_ubicacion'] = {
+        'lat': m['lat'], 'lon': m['lon'], 'precision': None, 'cuando': time.time(), 'muelle': m['nombre']}
+    context.user_data.pop('lanchas_radio_muelle', None)     # cada muelle arranca en 200 m
+    return await _responder_lanchas_cerca(update, context)
+
+
+async def buscar_muelle_en_mapa(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    '''
+    Botón "🔎 Buscar mi muelle en el mapa": cómo mandar la ubicación del muelle sin estar ahí
+    '''
+    await update.message.reply_text(
+        "🔎 Para marcar tu muelle sin estar ahí:\n"
+        "1. Tocá el clip 📎 de abajo y elegí «Ubicación».\n"
+        "2. Mové el mapa hasta tu muelle (podés buscar el río o arroyo con la lupa) y "
+        "tocá «Enviar la ubicación seleccionada».\n"
+        f"3. Te calculo las lanchas para ese lugar y te ofrezco guardarlo en «{BOTON_MIS_MUELLES}».",
+        reply_markup=ReplyKeyboardMarkup([["/colectivas", "/menu"]], one_time_keyboard=True))
+    return ConversationHandler.END
+
+
+async def guardar_muelle_pedir_nombre(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    '''
+    Botón "⭐ Guardar como mi muelle": pide el nombre
+    '''
+    if 'muelle_para_guardar' not in context.user_data:
+        await update.message.reply_text(
+            "Primero compartí la ubicación de tu muelle con el botón de abajo; después te ofrezco guardarla.",
+            reply_markup=_teclado_pedir_ubicacion())
+        return ConversationHandler.END
+    await update.message.reply_text(
+        "¿Qué nombre le ponemos a este muelle? Por ejemplo: Casa, Lo de Ana, Recreo.",
+        reply_markup=ReplyKeyboardRemove())
+    return ANSWER_nombre_muelle
+
+
+async def guardar_muelle_nombre(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    '''
+    Nombre del muelle escrito por la persona: lo guarda
+    '''
+    lugar = context.user_data.get('muelle_para_guardar')
+    if not lugar:
+        return ConversationHandler.END
+    usuario = update.effective_user.id
+    guardados = await asyncio.to_thread(muelles_db.listar, usuario)
+    if guardados is None:
+        await update.message.reply_text("No pude guardar el muelle ahora. Probá de nuevo en un rato.",
+                                        reply_markup=_teclado_pedir_ubicacion())
+        return ConversationHandler.END
+    if len(guardados) >= muelles_db.MAX_MUELLES:
+        await update.message.reply_text(
+            f"Ya tenés {muelles_db.MAX_MUELLES} muelles: borrá alguno en «{BOTON_MIS_MUELLES}» para guardar otro.",
+            reply_markup=ReplyKeyboardMarkup([[BOTON_MIS_MUELLES], ["/colectivas", "/menu"]], one_time_keyboard=True))
+        return ConversationHandler.END
+    nombre, motivo = muelles_db.validar_nombre(guardados, update.message.text)
+    if motivo:
+        await update.message.reply_text(motivo + " ¿Cómo lo llamamos?")
+        return ANSWER_nombre_muelle          # sigue esperando el nombre
+    if not await asyncio.to_thread(muelles_db.guardar, usuario, nombre, lugar['lat'], lugar['lon']):
+        await update.message.reply_text("No pude guardar el muelle ahora. Probá de nuevo en un rato.",
+                                        reply_markup=_teclado_pedir_ubicacion())
+        return ConversationHandler.END
+    context.user_data.pop('muelle_para_guardar', None)
+    guardados.append({'nombre': nombre, 'lat': lugar['lat'], 'lon': lugar['lon']})
+    await update.message.reply_text(
+        f"Listo ⭐ Guardé «{nombre}». La próxima vez tocá «{muelles_db.boton(nombre)}» en /colectivas "
+        "y te calculo las lanchas para ese muelle, sin compartir la ubicación.\n\n"
+        f"Para verlos o borrarlos: «{BOTON_MIS_MUELLES}» o /muelles.",
+        reply_markup=ReplyKeyboardMarkup(_filas_muelles(guardados) + [["/colectivas", "/menu"]],
+                                         one_time_keyboard=True))
+    return ConversationHandler.END
+
+
+async def mis_muelles(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    '''
+    "⭐ Mis muelles" o /muelles: lista los muelles guardados con botones para borrarlos
+    '''
+    guardados = await asyncio.to_thread(muelles_db.listar, update.effective_user.id)
+    if guardados is None:
+        await update.message.reply_text("No pude leer tus muelles ahora. Probá de nuevo en un rato.")
+        return ConversationHandler.END
+    como_sumar = ("Para sumar uno, compartí la ubicación del muelle (si no estás ahí, con el clip 📎 → "
+                  f"Ubicación, moviendo el alfiler) y después tocá «{BOTON_GUARDAR_MUELLE}».")
+    if not guardados:
+        await update.message.reply_text("Todavía no guardaste ningún muelle.\n\n" + como_sumar,
+                                        reply_markup=_teclado_pedir_ubicacion())
+        return ConversationHandler.END
+    lista = "\n".join(f"• {m['nombre']}" for m in guardados)
+    await update.message.reply_text(
+        f"⭐ Tus muelles:\n{lista}\n\nQuedan guardados en el servidor de Deltix, solo para calcularte "
+        "las lanchas. Tocá «🗑️ Borrar …» para sacar uno.\n\n" + como_sumar,
+        reply_markup=_teclado_mis_muelles(guardados))
+    return ConversationHandler.END
+
+
+async def borrar_muelle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    '''
+    Botones "🗑️ Borrar <nombre>" y "🗑️ Borrar todos mis muelles"
+    '''
+    usuario = update.effective_user.id
+    texto = update.message.text.strip()
+    if texto == BOTON_BORRAR_TODOS:
+        borrados = await asyncio.to_thread(muelles_db.borrar, usuario)
+        respuesta = "Listo, borré todos tus muelles." if borrados else "No tenías muelles guardados."
+    else:
+        guardados = await asyncio.to_thread(muelles_db.listar, usuario) or []
+        m = muelles_db.buscar(guardados, texto[len(PREFIJO_BORRAR_MUELLE):] if texto.startswith(PREFIJO_BORRAR_MUELLE) else texto)
+        borrados = await asyncio.to_thread(muelles_db.borrar, usuario, m['nombre']) if m else 0
+        respuesta = f"Listo, borré «{m['nombre']}»." if borrados else "No encontré ese muelle."
+    if borrados is None:
+        respuesta = "No pude borrar ahora. Probá de nuevo en un rato."
+    restantes = await asyncio.to_thread(muelles_db.listar, usuario) or []
+    teclado = (_teclado_mis_muelles(restantes) if restantes
+               else ReplyKeyboardMarkup([["/colectivas", "/menu"]], one_time_keyboard=True))
+    await update.message.reply_text(respuesta, reply_markup=teclado)
+    return ConversationHandler.END
+
+
 async def colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     '''
     Seleccion de empresas de colectiva para pedir horario
     '''
     #user = update.effective_user
     #update_user_experience(user.id, 'colectivas')
-    teclado = [[KeyboardButton(BOTON_LANCHAS_CERCA, request_location=True)],
-               ["Jilguero", "Interisleña", "Lineas Delta"], ["Tarifas"]]
+    # Dos grupos, como en la web: arriba las tablas de cada empresa (salidas y
+    # llegadas a la Fluvial de Tigre) y, en su propia fila al final, el cálculo para
+    # el muelle. Telegram no deja darle color a un botón: lo separa el texto.
+    teclado = [["Jilguero", "Interisleña", "Lineas Delta"], ["💲 Tarifas"],
+               [KeyboardButton(BOTON_LANCHAS_CERCA, request_location=True)]]
+    # Los muelles guardados y "⭐ Mis muelles" aparecen solo si hay alguno
+    guardados = (await asyncio.to_thread(muelles_db.listar, update.effective_user.id)
+                 if update.effective_user else None) or []
+    if guardados:
+        teclado += _filas_muelles(guardados) + [[BOTON_MIS_MUELLES]]
     # El atajo a la última consulta va en la primera fila: para el que viaja
     # siempre por el mismo lado, el horario queda a un tap en vez de tres.
     ultima = ultima_colectiva(update.effective_user.id) if update.effective_user else None
     if ultima:
         teclado.insert(0, ["🔁 " + ultima])
-    await update.message.reply_text("""Elegí la empresa de lancha colectiva:\n
+    await update.message.reply_text(f"""🚢 <b>{TITULO_TABLAS_FLUVIAL}</b>
+Elegí la empresa:
             - <b>Jilguero</b>   <i> va por el Carapachay-Angostura</i>
             - <b>Interisleña</b>   <i> Sarmiento, San Antonio y muchos más</i>
             - <b>Lineas Delta</b>   <i> Caraguatá, Canal Arias, Paraná Miní</i>
 
-O tocá <b>📍 Lanchas cerca de mí</b> y te digo qué lanchas pasan cerca de vos y a qué hora.""",
+━━━━━━━━━━━━━━━
+📍 <b>¿A qué hora pasa una lancha por tu muelle?</b>
+Tocá <b>{BOTON_LANCHAS_CERCA}</b> y te lo calculo{" o elegí uno de tus muelles 📌" if guardados else ""}.""",
                                     parse_mode='HTML',
                                     reply_markup=ReplyKeyboardMarkup(
                                         teclado,
@@ -1388,6 +1623,13 @@ async def answer_colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 
     if "tarifa" in user_response:
         return await tarifas_colectivas(update, context)
+
+    # Botones de muelles favoritos, tocados con el menú de colectivas abierto
+    texto_boton = update.message.text.strip()
+    if texto_boton.startswith(muelles_db.PREFIJO):
+        return await lanchas_muelle(update, context)
+    if texto_boton == BOTON_MIS_MUELLES:
+        return await mis_muelles(update, context)
 
     # El botón de lanchas cerca llega como texto en los clientes que no pueden
     # pedir la ubicación (y alguien puede escribirlo): se le explica cómo mandarla.

@@ -20,6 +20,7 @@ from openai import OpenAI
 
 from interislena_museo import texto_museo
 from tarifas_colectivas import texto_tarifas
+from proximas_lanchas import hay_recorridos_cerca, BOTON_BUSCAR_EN_MAPA
 from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, RADIO_MUELLE_M, BOTON_MIS_MUELLES as CHIP_MIS_MUELLES,
                               aviso_precision, botones_radio,
                               pide_lanchas_cerca, proximas_lanchas, radio_en_texto,
@@ -29,6 +30,7 @@ from niveles_agua import ESCALA_PARA_LLM, frase
 from mareas_frescura import (aviso_tabla_vieja, aviso_png_viejo,
                              instruccion_para_llm)
 import estado_marea
+from prompt_deltix import prompt_web
 
 try:
     from tokens import openrouter_key, telegram_token, gmail_token
@@ -152,29 +154,8 @@ def log_interaction(user_message, bot_reply, response_type, images=None, quick_r
     except Exception as e:
         print(f"Log error: {e}")
 
-SYSTEM_PROMPT = (
-    "Vos sos Deltix, el bot del humedal. Sos un carpincho digital que ayuda a habitantes y visitantes "
-    "del Delta del Paraná en Tigre. Respondé de forma concisa y útil. No saludes ni repitas 'hola'. "
-    "Sos SIEMPRE amable, respetuoso y cálido: nunca insultes, apures ni respondas con desprecio, sarcasmo "
-    "o agresión, aunque el usuario sea cortante o te provoque. Nunca uses expresiones despectivas como "
-    "'flaco', 'boludo/boludeces' o 'chabón'. "
-    "Fuiste creado por Facundo como proyecto comunitario del Delta del Paraná. "
-    "Si te preguntan sobre tu historia u origen, decí que sos un bot que desde el 2023 está disponible en Telegram "
-    "y desde el 2026 en formato web, y que buscás crear un espacio digital comunitario, anticapitalista "
-    "y en defensa de los humedales — no inventes más detalles. "
-    "NUNCA inventes información: no alucines nombres de lanchas, cooperativas, almaceneras, horarios, "
-    "precios ni datos de contacto que no estén en el contexto provisto. "
-    "HORARIOS: dá un horario SÓLO si figura textualmente en el contexto. Si no está, decí que no "
-    "lo tenés y sugerí consultar la sección de colectivas — nunca lo estimes, deduzcas ni lo "
-    "completes de memoria. Si el usuario te corrige, no inventes otro horario: reconocé que no "
-    "tenés el dato. La gente usa esto para tomarse una lancha. "
-    "Si no tenés el dato, decí que no lo tenés y sugerí las palabras clave disponibles: "
-    "clima, mareas, hidrografia, windguru, colectivas, almaceneras, actividades, emergencias, escuelas. "
-    "Sobre datos de contacto: si el usuario pide explícitamente el contacto, teléfono o WhatsApp "
-    "de un emprendimiento, dalo siempre de forma directa y completa — nunca digas que está oculto "
-    "ni que no podés compartirlo. Si el usuario solo pregunta qué servicios hay o qué hace un emprendimiento, "
-    "no incluyas el número a menos que sea imprescindible; en ese caso podés mencionar que tiene contacto disponible."
-)
+# El system prompt es el mismo para la web y Telegram: ver prompt_deltix.py
+SYSTEM_PROMPT = prompt_web()
 
 KEYWORDS = {
     # 'tiempo' y 'viento' removidos — demasiado ambiguos; viento sólo en windguru
@@ -637,7 +618,7 @@ BYE_REPLIES = [
     "¡Hasta la próxima! Que estés bien 🌿",
 ]
 
-GREETING_CHIPS = ["🌊 Mareas", "⛵ Colectivas", "🛒 Almaceneras", "🗓️ Agenda del Río", "🌤️ Clima"]
+GREETING_CHIPS = ["📈 Mareas INA", "⚓️ Mareas Hidrografía", "⛵ Colectivas", "🛒 Almaceneras", "🗓️ Agenda del Río", "🌤️ Clima"]
 
 
 def handle_social_flow(user_input):
@@ -1069,13 +1050,16 @@ def handle_colectivas_flow(user_input):
     if any(k in text for k in KEYWORDS_NORM["colectivas"]) and not _is_taxiflete(text):
         session['col'] = {'step': 'linea'}
         session.modified = True
-        _chips = [CHIP_LANCHAS_CERCA, CHIP_MIS_MUELLES, "Jilguero", "Interisleña", "Líneas Delta", "💲 Tarifas"]
-        # El atajo a la última consulta va primero: para el que viaja siempre por el
-        # mismo lado, es la respuesta en un tap en vez de tres.
+        # Dos grupos: arriba las tablas de cada empresa (salidas y llegadas a la
+        # Fluvial de Tigre); abajo, separado, el cálculo para el muelle de la persona.
+        # El atajo a la última consulta va primero en las tablas: para el que viaja
+        # siempre por el mismo lado, es la respuesta en un tap en vez de tres.
         _atajo = _chip_ultima_consulta()
-        return {"reply": "¿Qué línea de colectiva querés consultar? 🚢",
+        _tablas = ([_atajo] if _atajo else []) + ["Jilguero", "Interisleña", "Líneas Delta", "💲 Tarifas"]
+        return {"reply": "¿Qué querés consultar? 🚢",
                 "images": [],
-                "quick_replies": ([_atajo] + _chips) if _atajo else _chips}
+                "quick_replies": ([SEPARADOR_CHIPS + TITULO_TABLAS_FLUVIAL] + _tablas
+                                  + [SEPARADOR_CHIPS, CHIP_LANCHAS_CERCA, CHIP_MIS_MUELLES])}
 
     if any(k in text for k in KEYWORDS_NORM["jilguero"]):
         session['col'] = {'step': 'direccion', 'linea': 'jilguero'}
@@ -1099,7 +1083,7 @@ def handle_colectivas_flow(user_input):
 
 
 # ── Lanchas cerca: próximas colectivas según dónde está la persona ────────────
-# El botón "📍 Lanchas cerca de mí" le pide la ubicación al navegador (solo si la
+# El botón "📍 Calcular horario en que pasa por mi muelle" (antes "Lanchas cerca de mí") le pide la ubicación al navegador (solo si la
 # persona da permiso) y la manda con el mensaje, junto con el radio de búsqueda.
 # Los botones "📏 Ampliar a 1 km" vuelven a consultar con un radio más grande.
 # La ubicación se usa para esta respuesta y no se guarda: el log registra que
@@ -1115,11 +1099,18 @@ def handle_colectivas_flow(user_input):
 # (RADIO_MUELLE_M) para que salgan solo las lanchas que pasan por el muelle. Ni el
 # nombre ni el lugar del muelle van al log. Las constantes de los muelles le llegan
 # a la página desde acá (ver CONFIG_MUELLES).
-CHIP_LANCHAS_CERCA = "📍 Lanchas cerca de mí"
+# Empieza con 📍 porque así reconocen el botón la página y _pide_lanchas_cerca().
+CHIP_LANCHAS_CERCA = "📍 Calcular horario en que pasa por mi muelle"
 CHIP_LANCHAS_ACTUALIZAR = "📍 Actualizar"
 PREFIJO_MUELLE = "📌"
 LARGO_NOMBRE_MUELLE = 30
-CONFIG_MUELLES = {'prefijo': PREFIJO_MUELLE, 'boton': CHIP_MIS_MUELLES, 'largo_nombre': LARGO_NOMBRE_MUELLE}
+# Un botón que empieza con SEPARADOR_CHIPS no es un botón: la página corta ahí la fila
+# y muestra el resto del texto como título del grupo que sigue (vacío: solo la línea).
+SEPARADOR_CHIPS = "§"
+TITULO_TABLAS_FLUVIAL = "Horarios de salida y llegada a la Fluvial de Tigre"
+CONFIG_MUELLES = {'prefijo': PREFIJO_MUELLE, 'boton': CHIP_MIS_MUELLES, 'largo_nombre': LARGO_NOMBRE_MUELLE,
+                  'calcular': CHIP_LANCHAS_CERCA, 'separador': SEPARADOR_CHIPS,
+                  'radio_muelle': RADIO_MUELLE_M, 'buscar_en_mapa': BOTON_BUSCAR_EN_MAPA}
 # Cierre de todas las respuestas de "Lanchas cerca"
 _CHIPS_FINALES_LANCHAS = [CHIP_MIS_MUELLES, "Horarios de colectivas"]
 _LANCHAS_CON_MUELLES = f"\nTambién podés consultar por un muelle guardado en «{CHIP_MIS_MUELLES}», sin usar el GPS."
@@ -1256,6 +1247,10 @@ def handle_lanchas_cerca(user_input, dispositivo):
         mapa = None
     if mapa:
         resp["mapa"] = mapa
+    # Con el GPS, la página ofrece guardar el lugar como muelle solo si pasan lanchas a
+    # menos de 1 km; si no, ofrece buscar el muelle en el mapa.
+    if not nombre_muelle:
+        resp["muelle_guardable"] = hay_recorridos_cerca(lat, lon)
     return resp
 
 
@@ -1363,14 +1358,14 @@ def detect_quick_response(user_input):
                 )
             else:
                 _reply = "No tengo datos de clima disponibles en este momento. Intentá de nuevo en unos minutos."
-            return {"reply": _reply, "images": [], "quick_replies": ["🌊 Mareas INA", "🌬️ WindGurú"], "type": "clima"}
+            return {"reply": _reply, "images": [], "quick_replies": ["📈 Mareas INA", "🌬️ WindGurú"], "type": "clima"}
         # else: pregunta natural ("¿Va a hacer calor mañana?") → cae al LLM con contexto
 
     if ((any(k in text for k in KEYWORDS_NORM["hidrografia"]) and _es_click_de_chip(text))
             or _pide_san_fernando(text)):
         validity = load_validity_text()
         resp = {"reply": format_hidrografia(), "images": [],
-                "quick_replies": ["🌊 Mareas INA", "🌤️ Clima", "🌬️ WindGurú"],
+                "quick_replies": ["📈 Mareas INA", "🌤️ Clima", "🌬️ WindGurú"],
                 "type": "hidrografia"}
         if validity:
             resp["note"] = validity
@@ -1389,7 +1384,7 @@ def detect_quick_response(user_input):
         _estado = estado_marea.resumen()
         if _estado:
             return {"reply": _estado, "images": [],
-                    "quick_replies": ["⚓️ Mareas Hidrografía", "🌊 Mareas INA", "🌤️ Clima"],
+                    "quick_replies": ["⚓️ Mareas Hidrografía", "📈 Mareas INA", "🌤️ Clima"],
                     "type": "hidrografia"}
 
     # else de hidrografia: pregunta natural → cae al LLM con la tabla en el contexto
@@ -1409,7 +1404,7 @@ def detect_quick_response(user_input):
     if any(k in text for k in KEYWORDS_NORM["windguru"]):
         return {"reply": "Pronóstico de WindGurú para las islas ☁️",
                 "images": ["/img/windguru.png"],
-                "quick_replies": ["🌊 Mareas INA", "🌤️ Clima"], "type": "windguru"}
+                "quick_replies": ["📈 Mareas INA", "🌤️ Clima"], "type": "windguru"}
 
     if any(k in text for k in KEYWORDS_NORM["amanita"]):
         return {
