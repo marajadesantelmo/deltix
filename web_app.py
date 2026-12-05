@@ -27,7 +27,7 @@ from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, RADIO_MUELLE_M, BOTON_MI
                               texto_de_resultado)
 from mapa_lanchas import para_web as mapa_para_web
 from niveles_agua import ESCALA_PARA_LLM, frase
-from mareas_frescura import (aviso_tabla_vieja, aviso_png_viejo,
+from mareas_frescura import (aviso_tabla_vieja, aviso_png_viejo, leer_validez,
                              instruccion_para_llm)
 import estado_marea
 from prompt_deltix import prompt_web
@@ -478,6 +478,12 @@ def build_llm_context(user_input):
                 "que no estén en la tabla:\n" + tides
             )
             context.append(ESCALA_PARA_LLM)
+            # La ventana de validez y la correccion del SHN son parte del
+            # pronostico: sin esto el LLM da las alturas sin saber que estan
+            # corregidas ni hasta cuando valen.
+            _validez = leer_validez()
+            if _validez:
+                context.append("Vigencia y corrección del pronóstico: " + _validez)
             _aviso_llm = instruccion_para_llm()
             if _aviso_llm:
                 context.append(_aviso_llm)

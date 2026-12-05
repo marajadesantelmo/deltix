@@ -60,85 +60,151 @@ except Exception as e:
     log(f"ERROR WindGurú: {e}\n{traceback.format_exc()}")
     driver = None
 
-# ── 3. Hidrografía Naval (Selenium, reutiliza driver si sigue abierto) ────────
+# ── 3. Hidrografía Naval ─────────────────────────────────────────────────────
+# La pagina de pronostico se rehizo: /oceanografia/pronostico.asp ya no trae la
+# tabla en el HTML, es un cliente JavaScript que le pide los datos a la API del
+# SHN. Y esa API esta detras de Cloudflare, que contesta 403 a cualquier IP de
+# datacenter. Desde PythonAnywhere no entra por ningun lado:
+#
+#   - urllib recibe 403 directo.
+#   - El navegador tampoco: hace el pedido, Cloudflare le contesta 403 sin
+#     cabeceras CORS, y la propia pagina del SHN muestra "No se pudo obtener el
+#     pronostico mareologico". Verificado con un Chrome real. Por eso no sirve
+#     ni parsear el DOM ni sacarle un screenshot como a WindGuru: desde esta IP
+#     la pagina no tiene los datos.
+#
+# Desde una conexion hogareña argentina si entra. Asi que el pedido lo hace
+# enviar_pronostico.py, que corre en la maquina de Facundo y deja el JSON acá
+# al lado; esta seccion lo levanta y arma table_data.txt igual que antes.
+#
+# Se probaron y descartaron las Tablas de Marea de Datos Abiertos: entran, pero
+# son la prediccion astronomica SIN la correccion meteorologica, y con sudestada
+# o bajante la altura real se despega bastante. Ese dato puede mandar a alguien
+# al rio con una lectura equivocada, asi que esta afuera a proposito.
+#
+# El arreglo de fondo sigue siendo que el SHN habilite el acceso del server:
+# pronomarea@hidro.gov.ar. Su propio codigo llama al endpoint "publico", asi que
+# el bloqueo parece colateral de la proteccion anti-bot. Por eso se sigue
+# intentando la API primero: el dia que conteste, el archivo deja de hacer falta.
+
+API_PRONOSTICO = "https://api.shn.gob.ar/pronostico-mareologico/ultimo"
+ARCHIVO_PRONOSTICO = "/home/facundol/deltix/pronostico_mareologico.json"
+PUERTO_BUSCADO = "SAN FERNANDO"
+UA = "DeltixBot/1.0 (bot comunitario del Delta del Parana)"
+
+
+def _hora_iso(iso):
+    """'2026-10-20T07:00:00-03:00' -> '07:00'"""
+    return iso[11:16]
+
+
+def _fecha_iso(iso):
+    """'2026-10-20T07:00:00-03:00' -> '20/10/2026'"""
+    anio, mes, dia = iso[:10].split("-")
+    return f"{dia}/{mes}/{anio}"
+
+
+def _parsear_pronostico(datos):
+    """(filas, validez) desde el JSON del pronostico mareologico. Cada fila es
+    [tipo, hora, altura, fecha]. Es el mismo parser venga el JSON de la API o
+    del archivo que sube enviar_pronostico.py."""
+    filas = []
+    correcciones = []
+    for zona in datos.get("zonas", []):
+        tiene_sanf = False
+        for puerto in zona.get("puertos", []):
+            if PUERTO_BUSCADO in (puerto.get("puerto") or "").upper():
+                tiene_sanf = True
+                for v in puerto.get("valores", []):
+                    filas.append([str(v.get("extremo", "")).strip(),
+                                  str(v.get("hora", "")).strip(),
+                                  str(v.get("altura", "")).strip(),
+                                  str(v.get("fecha", "")).strip()])
+        # La correccion de la zona ("DIEZ CENTIMETROS POR DEBAJO DE LOS VALORES
+        # INDICADOS...") es parte del pronostico, no decoracion: va al usuario.
+        if tiene_sanf:
+            for clave in ("correccion", "observacion"):
+                texto = (zona.get(clave) or "").strip()
+                if texto:
+                    correcciones.append(texto)
+
+    validez = ""
+    desde, hasta = datos.get("desde"), datos.get("hasta")
+    if desde and hasta:
+        validez = (f"VALIDO DESDE LAS {_hora_iso(desde)} Hs DE {_fecha_iso(desde)} "
+                   f"HASTA LAS {_hora_iso(hasta)} Hs DE {_fecha_iso(hasta)}")
+    if correcciones:
+        validez = (validez + " — " if validez else "") + " ".join(correcciones)
+    return filas, validez
+
+
+def _pronostico_desde_api():
+    import json
+    req = urllib.request.Request(API_PRONOSTICO, headers={
+        "Accept": "application/json", "User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _pronostico_desde_archivo():
+    """El JSON que dejo enviar_pronostico.py desde la maquina de Facundo."""
+    import json
+    with open(ARCHIVO_PRONOSTICO, "r", encoding="utf-8") as f:
+        datos = json.load(f)
+    # Avisar si quedo viejo, pero usarlo igual: las filas traen su propia fecha
+    # y el bot ya avisa solo cuando el dato esta vencido.
+    hasta = datos.get("hasta")
+    if hasta:
+        try:
+            vence = datetime.strptime(hasta[:19], "%Y-%m-%dT%H:%M:%S")
+            horas = (ahora() - vence).total_seconds() / 3600
+            if horas > 0:
+                log(f"  (el pronóstico del archivo venció hace {horas:.0f} h; "
+                    f"¿corrió enviar_pronostico.py en la compu?)")
+        except ValueError:
+            pass
+    return datos
+
 
 try:
-    if driver is None:
-        log("Selenium no disponible, saltando Hidrografía.")
-        raise RuntimeError("driver no inicializado")
+    log("Hidrografía: pidiendo el pronóstico a la API del SHN...")
+    try:
+        datos = _pronostico_desde_api()
+        origen = "API"
+    except Exception as e_api:
+        log(f"Hidrografía: la API no contestó ({e_api}); "
+            f"uso el archivo que sube enviar_pronostico.py.")
+        datos = _pronostico_desde_archivo()
+        origen = "archivo subido desde la compu"
 
-    from bs4 import BeautifulSoup
+    filas, validez = _parsear_pronostico(datos)
 
-    log("Scrapeando Hidrografía Naval...")
-    driver.get("https://www.hidro.gov.ar/oceanografia/pronostico.asp")
-    time.sleep(10)
-    html = driver.page_source
-    soup = BeautifulSoup(html, "html.parser")
+    # Si no se parseo nada NO se escribe: antes se escribia el string vacio y se
+    # perdia el ultimo dato bueno, justo cuando la pagina cambiaba y era cuando
+    # mas falta hacia conservarlo. El bot prefiere un dato viejo, que ya avisa
+    # solo que esta viejo, antes que ninguno.
+    if not filas:
+        raise RuntimeError(f"el pronóstico ({origen}) no trae filas de "
+                           f"{PUERTO_BUSCADO}. No se toca table_data.txt.")
 
-    table = soup.find("table")
-    raw_table_data = []
-    if table:
-        for row in table.find_all("tr"):
-            cols = [ele.text.strip() for ele in row.find_all("td")]
-            raw_table_data.append(cols)
-
-    processed_data = []
-    san_fernando_data = []
-    current_port = None
-    is_san_fernando = False
-
-    for row in raw_table_data:
-        if not row:
-            continue
-        if row[0]:
-            current_port = row[0]
-            is_san_fernando = "SAN FERNANDO" in current_port.upper()
-        if len(row) >= 4 and is_san_fernando:
-            processed_data.append([current_port or ""] + row[1:])
-            san_fernando_data.append(row[1:])
-
-    table_text = ""
-    if processed_data:
-        table_text += f"{processed_data[0][0]}\n"
-        table_text += "Tipo\tHora\tAltura\tFecha\n"
-        for row in san_fernando_data:
-            if len(row) >= 4:
-                table_text += f"{row[0]}\t{row[1]}\t{row[2]}\t{row[3]}\n"
-
+    table_text = f"{PUERTO_BUSCADO}\nTipo\tHora\tAltura\tFecha\n"
+    for f_ in filas:
+        table_text += f"{f_[0]}\t{f_[1]}\t{f_[2]}\t{f_[3]}\n"
     with open("/home/facundol/deltix/table_data.txt", "w", encoding="utf-8") as f:
         f.write(table_text)
 
-    # Buscar texto de validez (aparece antes de la tabla en la página).
-    # El nodo de texto puede contener solo "VALIDO DESDE LAS" mientras que la fecha/hora
-    # está en elementos hermanos dentro del mismo contenedor — por eso subimos al parent.
-    validity_text = ""
-    for tag in soup.find_all(string=lambda t: t and "VALIDO" in t.upper() and "DESDE" in t.upper()):
-        el = tag.parent
-        for _ in range(5):
-            txt = " ".join(el.get_text(separator=" ").split())
-            if ("HASTA" in txt.upper() or any(c.isdigit() for c in txt)) and len(txt) < 250:
-                validity_text = txt
-                break
-            if el.parent and len(" ".join(el.parent.get_text(separator=" ").split())) < 300:
-                el = el.parent
-            else:
-                break
-        if not validity_text:
-            validity_text = " ".join(tag.split())
-        break
-    with open("/home/facundol/deltix/validity.txt", "w", encoding="utf-8") as f:
-        f.write(validity_text)
+    # Mismo criterio: no pisar lo bueno con vacío.
+    if validez:
+        with open("/home/facundol/deltix/validity.txt", "w", encoding="utf-8") as f:
+            f.write(validez)
 
-    log(f"Hidrografía OK — {len(san_fernando_data)} filas de San Fernando. Validez: '{validity_text}'")
+    log(f"Hidrografía OK por {origen} — {len(filas)} filas de {PUERTO_BUSCADO}.")
 
+except FileNotFoundError:
+    log(f"ERROR Hidrografía: no está {ARCHIVO_PRONOSTICO}. "
+        f"Hay que correr enviar_pronostico.py en la compu. "
+        f"No se tocó table_data.txt.")
 except Exception as e:
     log(f"ERROR Hidrografía: {e}\n{traceback.format_exc()}")
-
-finally:
-    try:
-        if driver:
-            driver.quit()
-    except Exception:
-        pass
 
 log("scraping.py finalizado.")

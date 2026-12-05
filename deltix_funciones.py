@@ -21,7 +21,7 @@ from mapa_lanchas import png as mapa_png
 import muelles_telegram as muelles_db
 from hora_local import ahora
 from niveles_agua import frase
-from mareas_frescura import aviso_tabla_vieja, aviso_png_viejo
+from mareas_frescura import aviso_tabla_vieja, aviso_png_viejo, leer_validez
 
 # Defino paths segun donde se ejecute el bot
 if os.path.exists('/home/facundol/deltix/'):
@@ -634,7 +634,7 @@ async def charlar_windguru(update: Update, context: ContextTypes.DEFAULT_TYPE) -
                         "Last Name": [update.message.from_user.last_name],}
             user_df = pd.DataFrame(user_info)
             subscribers_windguru = pd.concat([subscribers_windguru, user_df], ignore_index=True)
-            subscribers_windguru.to_csv('subscribers_windguru.csv', index=False)
+            subscribers_windguru.to_csv(subscribers_windguru_path, index=False)
             await update.message.reply_text("Ya te anoté!!! aiiii... tengo unas ganas de verme unos memes &#128057 Vemos uno?", parse_mode='HTML')
             return ANSWER_meme
     elif user_response == 'no':
@@ -761,7 +761,7 @@ async def windguru_suscribir_directo(update: Update, context: ContextTypes.DEFAU
                     "Last Name": [update.message.from_user.last_name],}
         user_df = pd.DataFrame(user_info)
         subscribers_windguru = pd.concat([subscribers_windguru, user_df], ignore_index=True)
-        subscribers_windguru.to_csv('/home/facundol/deltix/subscribers_windguru.csv', index=False)
+        subscribers_windguru.to_csv(subscribers_windguru_path, index=False)
         await update.message.reply_text("¡Gracias por suscribirte! Te enviaré el pronóstico de Windguru una vez al día.")
     return ConversationHandler.END
 
@@ -817,7 +817,7 @@ async def windguru_suscribir(update: Update, context: ContextTypes.DEFAULT_TYPE)
                         "Last Name": [update.message.from_user.last_name],}
             user_df = pd.DataFrame(user_info)
             subscribers_windguru = pd.concat([subscribers_windguru, user_df], ignore_index=True)
-            subscribers_windguru.to_csv('/home/facundol/deltix/subscribers_windguru.csv', index=False)
+            subscribers_windguru.to_csv(subscribers_windguru_path, index=False)
             await update.message.reply_text("¡Gracias por suscribirte! Te enviaré el pronóstico de Windguru una vez al día.")
         return ConversationHandler.END
     elif user_response == 'no':
@@ -2029,6 +2029,10 @@ async def hidrografia(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                     _nivel = frase(height)
                     _nivel = f" - {_nivel}" if _nivel else ""
                     formatted_message += f"{emoji} <b>{tide_type}</b>: {time} hs - {height} m{_nivel} ({date})\n"
+
+        _validez = leer_validez()
+        if _validez:
+            formatted_message += f"\n<i>{_validez}</i>\n"
 
         _aviso = aviso_tabla_vieja()
         if _aviso:

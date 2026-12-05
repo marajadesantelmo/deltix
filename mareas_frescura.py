@@ -102,3 +102,14 @@ def instruccion_para_llm():
             "esos horarios como si fueran de hoy: decile al usuario que el dato esta "
             "desactualizado y que confirme con Hidrografia Naval al %s."
             % (atraso, TELEFONO_HIDROGRAFIA))
+
+
+def leer_validez():
+    """El texto de validez del pronostico: la ventana horaria y la correccion
+    del SHN ("DIEZ CENTIMETROS POR DEBAJO..."), que es parte del dato y no
+    decoracion. Lo deja el scraper en validity.txt. '' si no esta."""
+    try:
+        with open(os.path.join(BASE_PATH, "validity.txt"), 'r', encoding='utf-8') as f:
+            return f.read().strip()
+    except Exception:
+        return ""
