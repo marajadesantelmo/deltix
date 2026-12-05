@@ -39,8 +39,9 @@
     <div class="header-acciones">
       <button class="btn-header solo-escritorio" onclick="abrirModal('sugerencia')">💡 Sugerí algo</button>
       <button class="btn-header solo-escritorio" onclick="abrirModal('aporte')">☕ Aportá</button>
-      <button class="btn-header btn-emergencias" onclick="abrirModal('emergencias')" aria-label="Contactos de emergencia">
-        🚨<span class="solo-escritorio">Emergencias</span>
+      <!-- En el celular, Emergencias va dentro del menú de tres puntos (ver abajo) -->
+      <button class="btn-header btn-emergencias solo-escritorio" onclick="abrirModal('emergencias')" aria-label="Contactos de emergencia">
+        🚨<span>Emergencias</span>
       </button>
       <div class="menu-mas-contenedor">
         <button class="btn-header btn-header--icono" id="boton-menu-mas" onclick="alternarMenuMas()"
@@ -50,6 +51,7 @@
         <div class="menu-mas hidden" id="menu-mas" role="menu">
           <!-- Solo aparece si el navegador permite instalar y Deltix no está ya instalado -->
           <button class="menu-mas-item hidden" id="opcion-instalar" role="menuitem" onclick="instalarApp()">📲 Instalar Deltix</button>
+          <button class="menu-mas-item menu-mas-item--emergencias solo-movil" role="menuitem" onclick="cerrarMenuMas(); abrirModal('emergencias')">🚨 Emergencias</button>
           <button class="menu-mas-item solo-movil" role="menuitem" onclick="cerrarMenuMas(); abrirModal('sugerencia')">💡 Sugerí algo</button>
           <button class="menu-mas-item solo-movil" role="menuitem" onclick="cerrarMenuMas(); abrirModal('aporte')">☕ Aportá a Deltix</button>
           <button class="menu-mas-item" role="menuitem" onclick="cerrarMenuMas(); abrirMuelles()">{{ config_muelles.boton }}</button>
@@ -525,9 +527,14 @@
     if (_isLanding) _header.classList.add('marca-oculta');
 
     function transitionToChat() {
-      if (!_isLanding) return;
-      _isLanding = false;
       const layout = document.getElementById('app-layout');
+      // En el celular no hay portada que desvanecer, pero igual se pasa a modo charla:
+      // los estilos de celular achican los accesos y el cuadro de texto con .is-chat
+      if (!_isLanding) {
+        layout.classList.replace('is-landing', 'is-chat');
+        return;
+      }
+      _isLanding = false;
       const hero = document.getElementById('landing-hero');
       if (hero) hero.classList.add('desvaneciendo');
       setTimeout(() => {

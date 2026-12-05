@@ -192,12 +192,14 @@ header.marca-apareciendo .header-brand { transition: opacity 0.3s ease; }
 .btn-header:hover { background: var(--superficie-2); border-color: var(--borde-fuerte); }
 .btn-header--icono { width: 38px; padding: 0; justify-content: center; }
 .btn-header svg { width: 18px; height: 18px; }
-/* Emergencias: siempre a la vista y en rojo */
+/* Emergencias: en la computadora, a la vista y en rojo; en el celular va dentro del
+   menú de tres puntos, primera opción y con el texto en rojo */
 .btn-emergencias {
   background: var(--peligro-suave);
   border-color: color-mix(in srgb, var(--peligro) 40%, transparent);
   color: var(--peligro);
 }
+.menu-mas-item.menu-mas-item--emergencias { color: var(--peligro); font-weight: 600; }
 .btn-emergencias:hover {
   background: color-mix(in srgb, var(--peligro) 18%, var(--superficie));
   border-color: var(--peligro);
