@@ -76,11 +76,12 @@ st.markdown(
 
 # ── Rutas ─────────────────────────────────────────────────────────────────────
 
-ROOT           = Path(__file__).parent.parent
-CSV_PATH       = ROOT / "web_interactions.csv"
-TG_CSV_PATH    = ROOT / "tg_interactions.csv"
-TIMESTAMP_FILE = Path(__file__).parent / ".last_sync"
-SYNC_LOG       = Path(__file__).parent / "sync.log"
+ROOT             = Path(__file__).parent.parent
+CSV_PATH         = ROOT / "web_interactions.csv"
+TG_CSV_PATH      = ROOT / "tg_interactions.csv"
+CHAT_HIST_CSV    = ROOT / "chat_history_export.csv"
+TIMESTAMP_FILE   = Path(__file__).parent / ".last_sync"
+SYNC_LOG         = Path(__file__).parent / "sync.log"
 
 # ── Carga de datos ────────────────────────────────────────────────────────────
 
@@ -184,6 +185,39 @@ def load_tg_data(pa_token: str = "", pa_user: str = "facundol") -> pd.DataFrame:
         print(f"TG data load error: {e}")
         return pd.DataFrame(columns=["timestamp","user_id","user_message","response_type","bot_reply","date","hour","weekday","source"])
 
+@st.cache_data(ttl=3600)
+def load_chat_history(pa_token: str = "", pa_user: str = "facundol") -> pd.DataFrame:
+    """Carga chat_history_export.csv: hilos completos user/assistant de Telegram,
+    exportados de MySQL (chat_history/conversations) por export_chat_history.py
+    vía una tarea programada en PythonAnywhere (la conexión directa a MySQL está
+    bloqueada desde fuera del servidor en el plan free). Devuelve DataFrame vacío
+    si todavía no corrió la tarea."""
+    cols = ["user_id", "role", "content", "created_at", "date"]
+    try:
+        if pa_token:
+            url = (
+                f"https://www.pythonanywhere.com/api/v0/user/{pa_user}"
+                f"/files/path/home/{pa_user}/deltix/chat_history_export.csv"
+            )
+            resp = requests.get(url, headers={"Authorization": f"Token {pa_token}"}, timeout=30)
+            if resp.status_code == 404:
+                return pd.DataFrame(columns=cols)
+            resp.raise_for_status()
+            df = pd.read_csv(StringIO(resp.text), parse_dates=["created_at"])
+        else:
+            if not CHAT_HIST_CSV.exists():
+                return pd.DataFrame(columns=cols)
+            df = pd.read_csv(str(CHAT_HIST_CSV), parse_dates=["created_at"])
+        if df.empty:
+            return pd.DataFrame(columns=cols)
+        df["created_at"] = df["created_at"] - pd.Timedelta(hours=3)  # UTC → ARG
+        df["date"] = df["created_at"].dt.date
+        df["user_id"] = df["user_id"].astype(str)
+        return df
+    except Exception as e:
+        print(f"chat_history load error: {e}")
+        return pd.DataFrame(columns=cols)
+
 @st.cache_data(ttl=1800)
 def load_weather(pa_token: str = "", pa_user: str = "facundol") -> dict:
     """Carga el pronóstico (rag/weather_data.json). Cloud→API de PA, local→archivo.
@@ -219,11 +253,15 @@ if IS_CLOUD:
     df_tg_full    = load_tg_data(_pa_token, _pa_user)
     df_user_exp   = load_user_experience(_pa_token, _pa_user)
     weather_data  = load_weather(_pa_token, _pa_user)
+    df_chat_full  = load_chat_history(_pa_token, _pa_user)
 else:
     df_full       = load_data()
     df_tg_full    = load_tg_data()
     df_user_exp   = load_user_experience()
     weather_data  = load_weather()
+    df_chat_full  = load_chat_history()
+
+CHAT_HIST_AVAILABLE = len(df_chat_full) > 0
 
 TG_AVAILABLE = len(df_tg_full) > 0
 
@@ -1576,6 +1614,62 @@ with col_err:
         df_err["source"]    = df_err["source"].map({"web": "💻", "telegram": "✈️"}).fillna("❓")
         df_err.columns = ["Fecha", "Canal", "Usuario", "Bot", "Tipo"]
         st.dataframe(df_err, use_container_width=True, height=420, hide_index=True)
+
+# ── Hilos completos (MySQL chat_history) ─────────────────────────────────────
+# Los CSV de arriba logean un evento por interacción (mensaje + respuesta), sin
+# el ida-y-vuelta completo con el LLM. chat_history_export.csv sí lo tiene
+# (viene de MySQL, exportado por una tarea programada en PythonAnywhere), así
+# que esta sección permite ver la conversación real, turno por turno.
+
+st.markdown("---")
+st.markdown("## Conversaciones completas (hilo real, Telegram)")
+
+if not CHAT_HIST_AVAILABLE:
+    st.info(
+        "Todavía no hay datos de `chat_history_export.csv`. Se genera con una tarea "
+        "programada diaria en PythonAnywhere (`export_chat_history.py`, lee MySQL "
+        "`chat_history`/`conversations`) — esperá a la próxima corrida o sincronizá con 🔄."
+    )
+else:
+    df_chat = df_chat_full[
+        (df_chat_full["date"] >= start) & (df_chat_full["date"] <= end)
+    ].copy()
+
+    _cc1, _cc2, _cc3 = st.columns(3)
+    with _cc1:
+        st.metric("Mensajes (período)", len(df_chat))
+    with _cc2:
+        st.metric("Usuarios únicos", df_chat["user_id"].nunique())
+    with _cc3:
+        st.metric("Conversaciones totales (histórico)", df_chat_full["user_id"].nunique())
+
+    if df_chat.empty:
+        st.info("Sin hilos de MySQL en el período seleccionado.")
+    else:
+        _conv_counts = (
+            df_chat.groupby("user_id").size().sort_values(ascending=False)
+        )
+        _options = [
+            f"{tg_display_name(uid)} ({uid}) — {n} msgs"
+            for uid, n in _conv_counts.items()
+        ]
+        _uid_by_label = dict(zip(_options, _conv_counts.index))
+        _sel = st.selectbox("Elegí una conversación", _options)
+        _sel_uid = _uid_by_label[_sel]
+
+        _thread = (
+            df_chat[df_chat["user_id"] == _sel_uid]
+            .sort_values("created_at")
+        )
+        for _, _row in _thread.iterrows():
+            _is_user = _row["role"] == "user"
+            with st.chat_message("user" if _is_user else "assistant"):
+                st.markdown(
+                    f"<span style='font-size:0.7rem;color:#7ab87a'>"
+                    f"{_row['created_at'].strftime('%d/%m %H:%M')}</span><br>"
+                    f"{_row['content']}",
+                    unsafe_allow_html=True,
+                )
 
 # ── Footer ────────────────────────────────────────────────────────────────────
 

@@ -236,7 +236,7 @@ AGENDA_KEYBOARD = ReplyKeyboardMarkup([
 
 async def agenda_rio(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     '''Muestra el menú de la Agenda del Río con teclado de selección.'''
-    await update.message.reply_text(
+    await context.tracked_reply(
         "🌿 <b>Agenda del Río</b>\n\n¿Qué actividad o servicio te interesa?",
         parse_mode='HTML',
         reply_markup=AGENDA_KEYBOARD,
@@ -412,7 +412,7 @@ async def answer_agenda(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
             "📞 +54 9 11 3642-5680",
             parse_mode='HTML')
     else:
-        await update.message.reply_text(
+        await context.tracked_reply(
             "No encontré esa actividad. Usá el teclado para elegir 👇",
             reply_markup=AGENDA_KEYBOARD,
         )
@@ -570,7 +570,7 @@ async def charlar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     user = update.effective_user
     update_user_experience(user.id, 'charlar')
-    await update.message.reply_text("Soy un bot en desarrollo. Puedo mandarte una vez por día el pronóstico de mareas del INA y del clima de WindGurú. ¿Querés recibir el pronóstico de mareas de San Fernando todos los días?",
+    await context.tracked_reply("Soy un bot en desarrollo. Puedo mandarte una vez por día el pronóstico de mareas del INA y del clima de WindGurú. ¿Querés recibir el pronóstico de mareas de San Fernando todos los días?",
     reply_markup=ReplyKeyboardMarkup([["Si", "No"]], one_time_keyboard=True, input_field_placeholder="Si o No?"))
     return ANSWER_charlar
 
@@ -589,12 +589,12 @@ async def answer_charlar(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         #Chequeo si ya está suscrito
         user_id = update.message.from_user.id
         if user_id in subscribers_mareas['User ID'].values:
-            await update.message.reply_text(
+            await context.tracked_reply(
                 "Me parece que ya estabas suscriptx vos! Igual te voy a estar enviando los reportes todos los días. Ahí te mando el reporte actual"
             )
             await context.bot.send_photo(chat_id, open(marea_image_path, "rb"))
             time.sleep(5)
-            await update.message.reply_text(
+            await context.tracked_reply(
                 "También te puedo mandar todos los días una captura de pantalla del pronóstico de Windgurú para la zona de las islas. Querés?",
                 reply_markup=ReplyKeyboardMarkup([["Si", "No"]], one_time_keyboard=True, input_field_placeholder="Si o No?"))
             return ANSWER_charlar_windguru
@@ -608,20 +608,20 @@ async def answer_charlar(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
             user_df = pd.DataFrame(user_info)
             subscribers_mareas = pd.concat([subscribers_mareas, user_df], ignore_index=True)
             subscribers_mareas.to_csv(subscribers_mareas_path, index=False)
-            await update.message.reply_text(
+            await context.tracked_reply(
                 "¡Gracias por suscribirte! Voy a intentar mandarte el pronóstico de mareas una vez al día. A veces fallo porque dependo de que me ande la internet isleña")
-            await update.message.reply_text(
+            await context.tracked_reply(
                 "Te mando ahora el último pronóstico que tengo...",
             )
             await context.bot.send_photo(chat_id, open(marea_image_path, "rb"))
             time.sleep(5)
-            await update.message.reply_text(
+            await context.tracked_reply(
                 "También te puedo mandar todos los días una captura de pantalla del pronóstico de Windgurú para la zona de las islas. Querés?",
                 reply_markup=ReplyKeyboardMarkup([["Si", "No"]], one_time_keyboard=True, input_field_placeholder="Si o No?"))
             return ANSWER_charlar_windguru
 
     if user_response == 'no':
-        await update.message.reply_text(
+        await context.tracked_reply(
             "Bueno... otra cosa que puedo ofrecerte es mandarte todos los días una captura de pantalla del pronóstico de Windgurú para la zona de las islas. Querés?",
         reply_markup=ReplyKeyboardMarkup([["Si", "No"]], one_time_keyboard=True, input_field_placeholder="Si o No?"))
         return ANSWER_charlar_windguru
@@ -636,7 +636,7 @@ async def charlar_windguru(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         # Check if the user is already subscribed
         user_id = update.message.from_user.id
         if user_id in subscribers_windguru['User ID'].values:
-            await update.message.reply_text("Creo que ya estabas suscritx a los pronósticos de Windguru... ¡Te los seguiré enviando todos los días! Siemmpre y cuando wired.com me lo permita &#129315 ",
+            await context.tracked_reply("Creo que ya estabas suscritx a los pronósticos de Windguru... ¡Te los seguiré enviando todos los días! Siemmpre y cuando wired.com me lo permita &#129315 ",
                                             parse_mode='HTML')
         else:
             user_info = {"User ID": [update.message.from_user.id],
@@ -646,10 +646,10 @@ async def charlar_windguru(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             user_df = pd.DataFrame(user_info)
             subscribers_windguru = pd.concat([subscribers_windguru, user_df], ignore_index=True)
             subscribers_windguru.to_csv(subscribers_windguru_path, index=False)
-            await update.message.reply_text("Ya te anoté!!! aiiii... tengo unas ganas de verme unos memes &#128057 Vemos uno?", parse_mode='HTML')
+            await context.tracked_reply("Ya te anoté!!! aiiii... tengo unas ganas de verme unos memes &#128057 Vemos uno?", parse_mode='HTML')
             return ANSWER_meme
     elif user_response == 'no':
-        await update.message.reply_text("Bueno... otra cosa que puedo ofrecerte es un meme de la isla.. querés?")
+        await context.tracked_reply("Bueno... otra cosa que puedo ofrecerte es un meme de la isla.. querés?")
         return ANSWER_meme
 
 async def mareas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -662,18 +662,18 @@ async def mareas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         chat_id=update.effective_chat.id
         update_user_experience(user.id, 'mareas')
         if random.random() < 1/3:
-            await update.message.reply_text(f"Ya te busco el informe del INA {update.effective_user.first_name}")
+            await context.tracked_reply(f"Ya te busco el informe del INA {update.effective_user.first_name}")
             await context.bot.send_photo(chat_id, open(carpinchix_trabajando_path, "rb"))
             time.sleep(3)
-        # await update.message.reply_text("No estoy enviando reporte de mareas :( El INA no está publicando su pronóstico debido a los recortes de personal en el estado")
-        await update.message.reply_text("Acá tenés el informe de mareas")
+        # await context.tracked_reply("No estoy enviando reporte de mareas :( El INA no está publicando su pronóstico debido a los recortes de personal en el estado")
+        await context.tracked_reply("Acá tenés el informe de mareas")
         await context.bot.send_photo(chat_id, open(marea_image_path, "rb"))
         _aviso_png = aviso_png_viejo()
         if _aviso_png:
-            await update.message.reply_text("⚠️ Ojo: " + _aviso_png)
+            await context.tracked_reply("⚠️ Ojo: " + _aviso_png)
         time.sleep(4)
         if user.id in user_experience['User ID'][user_experience['suscr_marea_ofrecida'].isna()].values:
-            await update.message.reply_text("Querés suscribirte para recibir esto todos los días?",
+            await context.tracked_reply("Querés suscribirte para recibir esto todos los días?",
             reply_markup=ReplyKeyboardMarkup(
                 [["Si", "No"]], one_time_keyboard=True, input_field_placeholder="Si o No?"
             ),)
@@ -693,11 +693,11 @@ async def windguru(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         user = update.effective_user
         chat_id=update.effective_chat.id
         update_user_experience(user.id, 'windguru')
-        await update.message.reply_text("Ahí te mando el pronóstico de windguru")
+        await context.tracked_reply("Ahí te mando el pronóstico de windguru")
         await context.bot.send_photo(chat_id, open(windguru_image_path, "rb"))
         time.sleep(4)
         if user.id in user_experience['User ID'][user_experience['suscr_windguru_ofrecida'].isna()].values:
-            await update.message.reply_text("Querés suscribirte para recibir esto todos los días?",
+            await context.tracked_reply("Querés suscribirte para recibir esto todos los días?",
             reply_markup=ReplyKeyboardMarkup(
                 [["Si", "No"]], one_time_keyboard=True, input_field_placeholder="Si o No?"
             ),)
@@ -718,7 +718,7 @@ async def hidrografia_suscribir_directo(update: Update, context: ContextTypes.DE
     #Chequeo si ya está suscrito
     user_id = update.message.from_user.id
     if user_id in subscribers_hidrografia['User ID'].values:
-        await update.message.reply_text("Me parece que ya estabas suscriptx vos! Igual te voy a estar enviando los pronósticos de Hidrografía Naval todos los días")
+        await context.tracked_reply("Me parece que ya estabas suscriptx vos! Igual te voy a estar enviando los pronósticos de Hidrografía Naval todos los días")
     #Si no está suscrito lo subo a la lista
     else:
         user_info = {"User ID": [update.message.from_user.id],
@@ -728,7 +728,7 @@ async def hidrografia_suscribir_directo(update: Update, context: ContextTypes.DE
         user_df = pd.DataFrame(user_info)
         subscribers_hidrografia = pd.concat([subscribers_hidrografia, user_df], ignore_index=True)
         subscribers_hidrografia.to_csv(subscribers_hidrografia_path, index=False)
-        await update.message.reply_text("¡Gracias por suscribirte! Voy a intentar mandarte el pronóstico de mareas de Hidrografía Naval una vez al día.")
+        await context.tracked_reply("¡Gracias por suscribirte! Voy a intentar mandarte el pronóstico de mareas de Hidrografía Naval una vez al día.")
     return ConversationHandler.END
 
 async def mareas_suscribir_directo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -742,7 +742,7 @@ async def mareas_suscribir_directo(update: Update, context: ContextTypes.DEFAULT
     #Chequeo si ya está suscrito
     user_id = update.message.from_user.id
     if user_id in subscribers_mareas['User ID'].values:
-        await update.message.reply_text("Me parece que ya estabas suscriptx vos! Igual te voy a estar enviando los reportes todos los días")
+        await context.tracked_reply("Me parece que ya estabas suscriptx vos! Igual te voy a estar enviando los reportes todos los días")
     #Si no está suscrito lo subo a la lista
     else:
         user_info = {"User ID": [update.message.from_user.id],
@@ -752,7 +752,7 @@ async def mareas_suscribir_directo(update: Update, context: ContextTypes.DEFAULT
         user_df = pd.DataFrame(user_info)
         subscribers_mareas = pd.concat([subscribers_mareas, user_df], ignore_index=True)
         subscribers_mareas.to_csv(subscribers_mareas_path, index=False)
-        await update.message.reply_text("¡Gracias por suscribirte! Voy a intentar mandarte el pronóstico de mareas una vez al día. A veces fallo porque dependende de que me ande la internet isleña")
+        await context.tracked_reply("¡Gracias por suscribirte! Voy a intentar mandarte el pronóstico de mareas una vez al día. A veces fallo porque dependende de que me ande la internet isleña")
     return ConversationHandler.END
 
 
@@ -764,7 +764,7 @@ async def windguru_suscribir_directo(update: Update, context: ContextTypes.DEFAU
     # Check if the user is already subscribed
     user_id = update.message.from_user.id
     if user_id in subscribers_windguru['User ID'].values:
-        await update.message.reply_text("Ya estás suscrito a los pronósticos de Windguru. ¡Te los seguiré enviando todos los días!")
+        await context.tracked_reply("Ya estás suscrito a los pronósticos de Windguru. ¡Te los seguiré enviando todos los días!")
     else:
         user_info = {"User ID": [update.message.from_user.id],
                     "Username": [update.message.from_user.username],
@@ -773,7 +773,7 @@ async def windguru_suscribir_directo(update: Update, context: ContextTypes.DEFAU
         user_df = pd.DataFrame(user_info)
         subscribers_windguru = pd.concat([subscribers_windguru, user_df], ignore_index=True)
         subscribers_windguru.to_csv(subscribers_windguru_path, index=False)
-        await update.message.reply_text("¡Gracias por suscribirte! Te enviaré el pronóstico de Windguru una vez al día.")
+        await context.tracked_reply("¡Gracias por suscribirte! Te enviaré el pronóstico de Windguru una vez al día.")
     return ConversationHandler.END
 
 
@@ -790,7 +790,7 @@ async def mareas_suscribir(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         #Chequeo si ya está suscrito
         user_id = update.message.from_user.id
         if user_id in subscribers_mareas['User ID'].values:
-            await update.message.reply_text("Me parece que ya estabas suscriptx vos! Igual te voy a estar enviando los reportes todos los días")
+            await context.tracked_reply("Me parece que ya estabas suscriptx vos! Igual te voy a estar enviando los reportes todos los días")
         #Si no está suscrito lo subo a la lista
         else:
             user_info = {"User ID": [update.message.from_user.id],
@@ -800,10 +800,10 @@ async def mareas_suscribir(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             user_df = pd.DataFrame(user_info)
             subscribers_mareas = pd.concat([subscribers_mareas, user_df], ignore_index=True)
             subscribers_mareas.to_csv(subscribers_mareas_path, index=False)
-            await update.message.reply_text("¡Gracias por suscribirte! Voy a intentar mandarte el pronóstico de mareas una vez al día. A veces fallo porque dependende de que me ande la internet isleña")
+            await context.tracked_reply("¡Gracias por suscribirte! Voy a intentar mandarte el pronóstico de mareas una vez al día. A veces fallo porque dependende de que me ande la internet isleña")
         return ConversationHandler.END
     if user_response == 'no':
-        await update.message.reply_text("Bueno dale! avisame si necesitás algo más")
+        await context.tracked_reply("Bueno dale! avisame si necesitás algo más")
         await context.bot.send_message(
             chat_id=update.effective_chat.id,
             text=generate_main_menu(),
@@ -820,7 +820,7 @@ async def windguru_suscribir(update: Update, context: ContextTypes.DEFAULT_TYPE)
         # Check if the user is already subscribed
         user_id = update.message.from_user.id
         if user_id in subscribers_windguru['User ID'].values:
-            await update.message.reply_text("Ya estás suscrito a los pronósticos de Windguru. ¡Te los seguiré enviando todos los días!")
+            await context.tracked_reply("Ya estás suscrito a los pronósticos de Windguru. ¡Te los seguiré enviando todos los días!")
         else:
             user_info = {"User ID": [update.message.from_user.id],
                         "Username": [update.message.from_user.username],
@@ -829,10 +829,10 @@ async def windguru_suscribir(update: Update, context: ContextTypes.DEFAULT_TYPE)
             user_df = pd.DataFrame(user_info)
             subscribers_windguru = pd.concat([subscribers_windguru, user_df], ignore_index=True)
             subscribers_windguru.to_csv(subscribers_windguru_path, index=False)
-            await update.message.reply_text("¡Gracias por suscribirte! Te enviaré el pronóstico de Windguru una vez al día.")
+            await context.tracked_reply("¡Gracias por suscribirte! Te enviaré el pronóstico de Windguru una vez al día.")
         return ConversationHandler.END
     elif user_response == 'no':
-        await update.message.reply_text("Entendido. Si cambias de opinión, siempre puedes suscribirte más tarde. ¿Hay algo más en lo que te pueda ayudar?")
+        await context.tracked_reply("Entendido. Si cambias de opinión, siempre puedes suscribirte más tarde. ¿Hay algo más en lo que te pueda ayudar?")
         return ConversationHandler.END
 
 async def memes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -870,7 +870,7 @@ async def answer_meme2(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
 
 async def answer_meme_fallback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         '''Salida amigable del flujo de memes para cualquier respuesta no afirmativa.'''
-        await update.message.reply_text(
+        await context.tracked_reply(
             "Ok! 🦦 Si necesitás algo del Delta, preguntame cuando quieras.",
             reply_markup=ReplyKeyboardMarkup([["/charlar", "/mareas", "/memes"],
                                               ["/informacion", "/colaborar", "/desuscribirme"]]))
@@ -882,7 +882,7 @@ async def desuscribirme(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
     update_user_experience(user.id, 'desuscribirme')
 
     reply_markup = ReplyKeyboardMarkup([["Mareas", "Windguru", "Hidrografía"]], one_time_keyboard=True, input_field_placeholder="¿A cuál envío quieres desuscribirte?")
-    await update.message.reply_text("¿A cuál envío quieres desuscribirte: Mareas, Windguru o Hidrografía?", reply_markup=reply_markup)
+    await context.tracked_reply("¿A cuál envío quieres desuscribirte: Mareas, Windguru o Hidrografía?", reply_markup=reply_markup)
 
     return ANSWER_desuscribir
 
@@ -895,9 +895,9 @@ async def answer_desuscribir(update: Update, context: ContextTypes.DEFAULT_TYPE)
         if user_id in subscribers_mareas['User ID'].values:
             subscribers_mareas = subscribers_mareas[~subscribers_mareas['User ID'].eq(user_id)]
             subscribers_mareas.to_csv(subscribers_mareas_path, index=False)
-            await update.message.reply_text("Te has desuscrito con éxito del pronóstico de mareas. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
+            await context.tracked_reply("Te has desuscrito con éxito del pronóstico de mareas. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
         else:
-            await update.message.reply_text("No estabas suscrito previamente al pronóstico de mareas. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
+            await context.tracked_reply("No estabas suscrito previamente al pronóstico de mareas. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
     elif user_response == "windguru":
         subscribers_windguru = pd.read_csv(subscribers_windguru_path)
         user_id = update.message.from_user.id
@@ -905,9 +905,9 @@ async def answer_desuscribir(update: Update, context: ContextTypes.DEFAULT_TYPE)
         if user_id in subscribers_windguru['User ID'].values:
             subscribers_windguru = subscribers_windguru[~subscribers_windguru['User ID'].eq(user_id)]
             subscribers_windguru.to_csv(subscribers_windguru_path, index=False)
-            await update.message.reply_text("Te has desuscrito con éxito del pronóstico de Windguru. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
+            await context.tracked_reply("Te has desuscrito con éxito del pronóstico de Windguru. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
         else:
-            await update.message.reply_text("No estabas suscrito previamente al pronóstico de Windguru. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
+            await context.tracked_reply("No estabas suscrito previamente al pronóstico de Windguru. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
     elif user_response == "hidrografía" or user_response == "hidrografia":
         subscribers_hidrografia = pd.read_csv(subscribers_hidrografia_path)
         user_id = update.message.from_user.id
@@ -915,11 +915,11 @@ async def answer_desuscribir(update: Update, context: ContextTypes.DEFAULT_TYPE)
         if user_id in subscribers_hidrografia['User ID'].values:
             subscribers_hidrografia = subscribers_hidrografia[~subscribers_hidrografia['User ID'].eq(user_id)]
             subscribers_hidrografia.to_csv(subscribers_hidrografia_path, index=False)
-            await update.message.reply_text("Te has desuscrito con éxito del pronóstico de Hidrografía Naval. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
+            await context.tracked_reply("Te has desuscrito con éxito del pronóstico de Hidrografía Naval. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
         else:
-            await update.message.reply_text("No estabas suscrito previamente al pronóstico de Hidrografía Naval. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
+            await context.tracked_reply("No estabas suscrito previamente al pronóstico de Hidrografía Naval. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
     else:
-        await update.message.reply_text("No comprendí tu elección. Por favor, selecciona 'Mareas', 'Windguru' o 'Hidrografía' para desuscribirte.")
+        await context.tracked_reply("No comprendí tu elección. Por favor, selecciona 'Mareas', 'Windguru' o 'Hidrografía' para desuscribirte.")
         return ANSWER_desuscribir
 
     return ConversationHandler.END
@@ -929,7 +929,7 @@ async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     '''
     Cierra la conversación cuando el usuario usa /cancel
     '''
-    await update.message.reply_text(
+    await context.tracked_reply(
         "Chauuu! Hablamos!", reply_markup=ReplyKeyboardRemove()
     )
     return ConversationHandler.END
@@ -939,12 +939,12 @@ async def colaborar(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     '''
     Respuesta para cuando se usa el comando /colaborar
     '''
-    await update.message.reply_text("Qué bueno que quieras colaborar con Deltix &#128149",
+    await context.tracked_reply("Qué bueno que quieras colaborar con Deltix &#128149",
                                     parse_mode='HTML')
     time.sleep(1)
-    await update.message.reply_text("Podés ayudar mandando algún comentario o sugerencia a Facu, que es mi desarrollador. O también podés darnos una ayudita monetaria para posteriores desarrollos y poder pagar un servidor. Si llegamos a juntar suficiente dinero voy a poder funcionar las 24hs todos los días durante todo el año",
+    await context.tracked_reply("Podés ayudar mandando algún comentario o sugerencia a Facu, que es mi desarrollador. O también podés darnos una ayudita monetaria para posteriores desarrollos y poder pagar un servidor. Si llegamos a juntar suficiente dinero voy a poder funcionar las 24hs todos los días durante todo el año",
                                     parse_mode='HTML')
-    await update.message.reply_text("Qué querés hacer?",
+    await context.tracked_reply("Qué querés hacer?",
     reply_markup=ReplyKeyboardMarkup(
         [["Mensajear", "Aportar"]], one_time_keyboard=True, input_field_placeholder="Mensajear o Aportar??"
     ),)
@@ -956,7 +956,7 @@ async def mensaje_trigger(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     Respuesta cuando el usuario quiere mandar un mensaje al desarrollador
     Luego hay que dirigirlo a la funcion mensajear para que el mensaje se mande
     '''
-    await update.message.reply_text(
+    await context.tracked_reply(
         "Escribí el mensaje y yo se lo reenvío al equipo Deltix\n"
         "(escribí /cancel para cancelar)",
         parse_mode='HTML')
@@ -985,10 +985,10 @@ async def mensajear(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     try:
         update_user_experience(user.id, 'mensajear')
         await asyncio.to_thread(_send_email_sync, body)
-        await update.message.reply_text('Mensaje enviado con éxito. ¡Gracias!')
+        await context.tracked_reply('Mensaje enviado con éxito. ¡Gracias!')
     except Exception as e:
         print(f"Error en mensajear(): {e}")
-        await update.message.reply_text(
+        await context.tracked_reply(
             'Ups, hubo un problema al enviar tu mensaje. '
             'Por favor intentá de nuevo más tarde o contactanos por instagram.com/deltix_bot'
         )
@@ -1001,14 +1001,14 @@ async def answer_colaborar(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     '''
     user_response = update.message.text.lower()
     if user_response == 'mensajear':
-        await update.message.reply_text("Escribí el mensaje y yo se lo reenvío al desarrollador", parse_mode='HTML')
+        await context.tracked_reply("Escribí el mensaje y yo se lo reenvío al desarrollador", parse_mode='HTML')
         return ANSWER_mensajear
     if user_response == 'aportar':
         user = update.effective_user
         chat_id=update.effective_chat.id
-        await update.message.reply_text("Muchas gracias por pensar en aportar &#128591 Nos viene muy bien para poder seguir dedicándole tiempo a Deltix y hacer que crezca este proyecto", parse_mode='HTML')
-        await update.message.reply_text("Podés aportar por medio de la página cafecito:", parse_mode='HTML')
-        await update.message.reply_text("<a href='https://cafecito.app/deltix' rel='noopener' target='_blank' > 'Entrá a este enlace para hacer tu aporte'  </a>",
+        await context.tracked_reply("Muchas gracias por pensar en aportar &#128591 Nos viene muy bien para poder seguir dedicándole tiempo a Deltix y hacer que crezca este proyecto", parse_mode='HTML')
+        await context.tracked_reply("Podés aportar por medio de la página cafecito:", parse_mode='HTML')
+        await context.tracked_reply("<a href='https://cafecito.app/deltix' rel='noopener' target='_blank' > 'Entrá a este enlace para hacer tu aporte'  </a>",
                                         parse_mode='HTML')
         return ConversationHandler.END
 
@@ -1016,11 +1016,11 @@ async def informacion(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
     '''
     Respuesta al comando /informacion
     '''
-    await update.message.reply_text('Te cuento un poco de mí! Soy un bot en desarrollo que tiene como objetivo ayudar a quienes habitamos en la isla, principalmente en la 1era sección')
-    await update.message.reply_text('Mis primeras funcionalidades son mandar el reporte de mareas del Instituto Nacional del Agua y el pronóstico del clima de WindGurú. Si te suscribís, lo vas a recibir todos los días. Hace poquito que también mando horarios de lanchas colectivas')
+    await context.tracked_reply('Te cuento un poco de mí! Soy un bot en desarrollo que tiene como objetivo ayudar a quienes habitamos en la isla, principalmente en la 1era sección')
+    await context.tracked_reply('Mis primeras funcionalidades son mandar el reporte de mareas del Instituto Nacional del Agua y el pronóstico del clima de WindGurú. Si te suscribís, lo vas a recibir todos los días. Hace poquito que también mando horarios de lanchas colectivas')
     time.sleep(3)
-    await update.message.reply_text('En el futuro espero sumar más funcionalidades, como enviar info con notas de interés y eventos de la isla a quienes quieran, o armar un sistema automático de avisos de voy-y-vuelvo para compartir viajes en botes desde y hacia la isla')
-    await update.message.reply_text('Pero bueno, vamos de a poquito. Soy un proyecto que recién empieza y hacemos todo a pulmón... querés saber más?',
+    await context.tracked_reply('En el futuro espero sumar más funcionalidades, como enviar info con notas de interés y eventos de la isla a quienes quieran, o armar un sistema automático de avisos de voy-y-vuelvo para compartir viajes en botes desde y hacia la isla')
+    await context.tracked_reply('Pero bueno, vamos de a poquito. Soy un proyecto que recién empieza y hacemos todo a pulmón... querés saber más?',
     reply_markup=ReplyKeyboardMarkup(
         [["Si", "No"]], one_time_keyboard=True, input_field_placeholder="Si o No?"
     ),)
@@ -1032,7 +1032,7 @@ async def answer_informacion(update: Update, context: ContextTypes.DEFAULT_TYPE)
     '''
     user_response = update.message.text.lower()
     if user_response == 'si':
-        await update.message.reply_text("Estoy desarrollado en código python por Facu, vecino de 1era sección de la isla, y Felipe. Los diseños tan lindos están hechos por Eli. Si querés decirles algo los podés mensajear. Se aceptan mensajitos de aliento, sugerencias o cualquier comentario :) También les podés pedir que te desarrollen un bot para tu emprendimiento...",
+        await context.tracked_reply("Estoy desarrollado en código python por Facu, vecino de 1era sección de la isla, y Felipe. Los diseños tan lindos están hechos por Eli. Si querés decirles algo los podés mensajear. Se aceptan mensajitos de aliento, sugerencias o cualquier comentario :) También les podés pedir que te desarrollen un bot para tu emprendimiento...",
                                         parse_mode='HTML',
                                         reply_markup=ReplyKeyboardMarkup(
                                             [["/mensajear", "/colaborar", "/menu"], ["/charlar", "/mareas", "/memes"]],
@@ -1041,7 +1041,7 @@ async def answer_informacion(update: Update, context: ContextTypes.DEFAULT_TYPE)
                                         )
         return ConversationHandler.END
     if user_response == 'no':
-        await update.message.reply_text("okisss... igual no había mucho más para contar tampocoo",
+        await context.tracked_reply("okisss... igual no había mucho más para contar tampocoo",
                                         parse_mode='HTML',
                                         reply_markup=ReplyKeyboardMarkup(
                                             [["/mensajear", "/colaborar", "/menu"], ["/charlar", "/mareas", "/memes"]],
@@ -1057,7 +1057,7 @@ async def timeout_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     Resetea el estado del usuario al menú principal.
     '''
     if update.message:
-        await update.message.reply_text(
+        await context.tracked_reply(
             "La conversación expiró por inactividad. Escribí /menu para continuar.",
             reply_markup=main_menu_keyboard
         )
@@ -1067,7 +1067,7 @@ async def de_nada(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     '''
     Respuesta a agradecimiento por parte del usuario
     '''
-    await update.message.reply_text("De nada! es un placer a ayudar a lxs humanos que visitan el humedal  &#128057\n",
+    await context.tracked_reply("De nada! es un placer a ayudar a lxs humanos que visitan el humedal  &#128057\n",
                                      parse_mode='HTML')
     return ConversationHandler.END
 
@@ -1251,7 +1251,7 @@ async def responder_colectiva(update: Update, context: ContextTypes.DEFAULT_TYPE
 
     # Lineas Delta
     sentido = 'ida a la isla' if consulta['direccion'] == 'ida' else 'vuelta a tigre'
-    await update.message.reply_text(f"Estos son los horarios de {sentido} en época {consulta['epoca']}.")
+    await context.tracked_reply(f"Estos son los horarios de {sentido} en época {consulta['epoca']}.")
     await context.bot.send_photo(
         chat_id, open(LINEAS_DELTA_FOTOS[(consulta['direccion'], consulta['epoca'])], "rb"))
     await context.bot.send_message(chat_id, TIP_TARIFAS, reply_markup=main_menu_keyboard)
@@ -1372,7 +1372,7 @@ async def lanchas_pedir_ubicacion(update: Update, context: ContextTypes.DEFAULT_
     context.user_data.pop('lanchas_ubicacion', None)
     usuario = update.effective_user.id if update.effective_user else None
     intro = INTRO_CALCULAR + "\n\n" if _primera_vez_calcular(usuario) else ""
-    await update.message.reply_text(intro + PREGUNTA_SENTIDO, reply_markup=_teclado_sentido())
+    await context.tracked_reply(intro + PREGUNTA_SENTIDO, reply_markup=_teclado_sentido())
     return ConversationHandler.END
 
 
@@ -1380,7 +1380,7 @@ async def _pedir_ubicacion(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     guardados = (await asyncio.to_thread(muelles_db.listar, update.effective_user.id)
                  if update.effective_user else None) or []
     o_muelle = " o elegí uno de tus muelles 📌" if guardados else ""
-    await update.message.reply_text(
+    await context.tracked_reply(
         f"📍 Tocá «{BOTON_COMPARTIR_UBICACION}» y aceptá compartirla{o_muelle}. La uso para esta "
         f"respuesta y no la guardo, salvo que después me pidas guardarla en «{BOTON_MIS_MUELLES}».\n\n"
         "Si no estás en el muelle, o el botón no aparece (en Telegram de computadora, por "
@@ -1440,7 +1440,7 @@ async def _responder_lanchas_cerca(update: Update, context: ContextTypes.DEFAULT
                   f"Tocá «{BOTON_GUARDAR_MUELLE}».")
     else:
         context.user_data.pop('muelle_para_guardar', None)
-    await update.message.reply_text(texto, reply_markup=_teclado_lanchas(
+    await context.tracked_reply(texto, reply_markup=_teclado_lanchas(
         r, con_mapa=True, desde_muelle=bool(muelle), ofrecer_guardar=ofrecer, ofrecer_buscar=buscar))
     return ConversationHandler.END
 
@@ -1452,7 +1452,7 @@ async def lanchas_mapa(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
     r = context.user_data.get('lanchas_resultado')
     u = context.user_data.get('lanchas_ubicacion')
     if not r or not u:
-        await update.message.reply_text(
+        await context.tracked_reply(
             f"No tengo una consulta para dibujar. Tocá «{BOTON_LANCHAS_CERCA}» en /colectivas.",
             reply_markup=ReplyKeyboardMarkup([[BOTON_LANCHAS_CERCA], ["/colectivas", "/menu"]],
                                              one_time_keyboard=True))
@@ -1468,7 +1468,7 @@ async def lanchas_mapa(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
     if imagen:
         await update.message.reply_photo(imagen, reply_markup=teclado)
     else:
-        await update.message.reply_text("No pude dibujar el mapa esta vez.", reply_markup=teclado)
+        await context.tracked_reply("No pude dibujar el mapa esta vez.", reply_markup=teclado)
     return ConversationHandler.END
 
 
@@ -1483,9 +1483,9 @@ async def lanchas_cerca(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
     # El botón de Telegram manda la ubicación sin pasar antes por el bot: la
     # explicación de la primera vez sale acá, antes del resultado.
     if _primera_vez_calcular(update.effective_user.id if update.effective_user else None):
-        await update.message.reply_text(INTRO_CALCULAR)
+        await context.tracked_reply(INTRO_CALCULAR)
     if not _sentido_vigente(context):
-        await update.message.reply_text(PREGUNTA_SENTIDO, reply_markup=_teclado_sentido())
+        await context.tracked_reply(PREGUNTA_SENTIDO, reply_markup=_teclado_sentido())
         return ConversationHandler.END
     return await _responder_lanchas_cerca(update, context)
 
@@ -1501,7 +1501,7 @@ async def lanchas_radio(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
     # La ubicación del GPS vence; la de un muelle guardado no (el muelle no se mueve)
     if not u or (not desde_muelle and time.time() - u['cuando'] > VIGENCIA_UBICACION_MIN * 60):
         context.user_data.pop('lanchas_ubicacion', None)
-        await update.message.reply_text(
+        await context.tracked_reply(
             f"Listo, busco hasta {radio_texto(radio)}. Mandame de nuevo tu ubicación con el botón "
             f"«{BOTON_COMPARTIR_UBICACION}» (la anterior tiene más de {VIGENCIA_UBICACION_MIN} minutos).",
             reply_markup=_teclado_pedir_ubicacion())
@@ -1535,7 +1535,7 @@ async def lanchas_muelle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     guardados = await asyncio.to_thread(muelles_db.listar, update.effective_user.id)
     m = muelles_db.buscar(guardados, update.message.text)
     if not m:
-        await update.message.reply_text(
+        await context.tracked_reply(
             "No encuentro ese muelle entre los tuyos. Tocá el botón de abajo y compartí la ubicación "
             "de tu muelle: después te ofrezco guardarlo.",
             reply_markup=_teclado_pedir_ubicacion())
@@ -1544,7 +1544,7 @@ async def lanchas_muelle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         'lat': m['lat'], 'lon': m['lon'], 'precision': None, 'cuando': time.time(), 'muelle': m['nombre']}
     context.user_data.pop('lanchas_radio_muelle', None)     # cada muelle arranca en 200 m
     if not _sentido_vigente(context):
-        await update.message.reply_text(PREGUNTA_SENTIDO, reply_markup=_teclado_sentido())
+        await context.tracked_reply(PREGUNTA_SENTIDO, reply_markup=_teclado_sentido())
         return ConversationHandler.END
     return await _responder_lanchas_cerca(update, context)
 
@@ -1553,7 +1553,7 @@ async def buscar_muelle_en_mapa(update: Update, context: ContextTypes.DEFAULT_TY
     '''
     Botón "🔎 Buscar mi muelle en el mapa": cómo mandar la ubicación del muelle sin estar ahí
     '''
-    await update.message.reply_text(
+    await context.tracked_reply(
         "🔎 Para marcar tu muelle sin estar ahí:\n"
         "1. Tocá el clip 📎 de abajo y elegí «Ubicación».\n"
         "2. Mové el mapa hasta tu muelle (podés buscar el río o arroyo con la lupa) y "
@@ -1568,11 +1568,11 @@ async def guardar_muelle_pedir_nombre(update: Update, context: ContextTypes.DEFA
     Botón "⭐ Guardar como mi muelle": pide el nombre
     '''
     if 'muelle_para_guardar' not in context.user_data:
-        await update.message.reply_text(
+        await context.tracked_reply(
             "Primero compartí la ubicación de tu muelle con el botón de abajo; después te ofrezco guardarla.",
             reply_markup=_teclado_pedir_ubicacion())
         return ConversationHandler.END
-    await update.message.reply_text(
+    await context.tracked_reply(
         "¿Qué nombre le ponemos a este muelle? Por ejemplo: Casa, Lo de Ana, Recreo.",
         reply_markup=ReplyKeyboardRemove())
     return ANSWER_nombre_muelle
@@ -1588,25 +1588,25 @@ async def guardar_muelle_nombre(update: Update, context: ContextTypes.DEFAULT_TY
     usuario = update.effective_user.id
     guardados = await asyncio.to_thread(muelles_db.listar, usuario)
     if guardados is None:
-        await update.message.reply_text("No pude guardar el muelle ahora. Probá de nuevo en un rato.",
+        await context.tracked_reply("No pude guardar el muelle ahora. Probá de nuevo en un rato.",
                                         reply_markup=_teclado_pedir_ubicacion())
         return ConversationHandler.END
     if len(guardados) >= muelles_db.MAX_MUELLES:
-        await update.message.reply_text(
+        await context.tracked_reply(
             f"Ya tenés {muelles_db.MAX_MUELLES} muelles: borrá alguno en «{BOTON_MIS_MUELLES}» para guardar otro.",
             reply_markup=ReplyKeyboardMarkup([[BOTON_MIS_MUELLES], ["/colectivas", "/menu"]], one_time_keyboard=True))
         return ConversationHandler.END
     nombre, motivo = muelles_db.validar_nombre(guardados, update.message.text)
     if motivo:
-        await update.message.reply_text(motivo + " ¿Cómo lo llamamos?")
+        await context.tracked_reply(motivo + " ¿Cómo lo llamamos?")
         return ANSWER_nombre_muelle          # sigue esperando el nombre
     if not await asyncio.to_thread(muelles_db.guardar, usuario, nombre, lugar['lat'], lugar['lon']):
-        await update.message.reply_text("No pude guardar el muelle ahora. Probá de nuevo en un rato.",
+        await context.tracked_reply("No pude guardar el muelle ahora. Probá de nuevo en un rato.",
                                         reply_markup=_teclado_pedir_ubicacion())
         return ConversationHandler.END
     context.user_data.pop('muelle_para_guardar', None)
     guardados.append({'nombre': nombre, 'lat': lugar['lat'], 'lon': lugar['lon']})
-    await update.message.reply_text(
+    await context.tracked_reply(
         f"Listo ⭐ Guardé «{nombre}». La próxima vez tocá «{muelles_db.boton(nombre)}» en /colectivas "
         "y te calculo las lanchas para ese muelle, sin compartir la ubicación.\n\n"
         f"Para verlos o borrarlos: «{BOTON_MIS_MUELLES}» o /muelles.",
@@ -1621,16 +1621,16 @@ async def mis_muelles(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
     '''
     guardados = await asyncio.to_thread(muelles_db.listar, update.effective_user.id)
     if guardados is None:
-        await update.message.reply_text("No pude leer tus muelles ahora. Probá de nuevo en un rato.")
+        await context.tracked_reply("No pude leer tus muelles ahora. Probá de nuevo en un rato.")
         return ConversationHandler.END
     como_sumar = ("Para sumar uno, compartí la ubicación del muelle (si no estás ahí, con el clip 📎 → "
                   f"Ubicación, moviendo el alfiler) y después tocá «{BOTON_GUARDAR_MUELLE}».")
     if not guardados:
-        await update.message.reply_text("Todavía no guardaste ningún muelle.\n\n" + como_sumar,
+        await context.tracked_reply("Todavía no guardaste ningún muelle.\n\n" + como_sumar,
                                         reply_markup=_teclado_pedir_ubicacion())
         return ConversationHandler.END
     lista = "\n".join(f"• {m['nombre']}" for m in guardados)
-    await update.message.reply_text(
+    await context.tracked_reply(
         f"⭐ Tus muelles:\n{lista}\n\nQuedan guardados en el servidor de Deltix, solo para calcularte "
         "las lanchas. Tocá «🗑️ Borrar …» para sacar uno.\n\n" + como_sumar,
         reply_markup=_teclado_mis_muelles(guardados))
@@ -1656,7 +1656,7 @@ async def borrar_muelle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
     restantes = await asyncio.to_thread(muelles_db.listar, usuario) or []
     teclado = (_teclado_mis_muelles(restantes) if restantes
                else ReplyKeyboardMarkup([["/colectivas", "/menu"]], one_time_keyboard=True))
-    await update.message.reply_text(respuesta, reply_markup=teclado)
+    await context.tracked_reply(respuesta, reply_markup=teclado)
     return ConversationHandler.END
 
 
@@ -1682,7 +1682,7 @@ async def colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     ultima = ultima_colectiva(update.effective_user.id) if update.effective_user else None
     if ultima:
         teclado.insert(0, ["🔁 " + ultima])
-    await update.message.reply_text(f"""🚢 <b>{TITULO_TABLAS_FLUVIAL}</b>
+    await context.tracked_reply(f"""🚢 <b>{TITULO_TABLAS_FLUVIAL}</b>
 Elegí la empresa:
             - <b>Jilguero</b>   <i> va por el Carapachay-Angostura</i>
             - <b>Interisleña</b>   <i> Sarmiento, San Antonio y muchos más</i>
@@ -1733,7 +1733,7 @@ async def answer_colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     elif "lineas delta" in user_response or "lineasdelta" in user_response:
         return await LineasDelta(update, context)
     else:
-        await update.message.reply_text(
+        await context.tracked_reply(
             "Perdón no entendí.",
             reply_markup=main_menu_keyboard
         )
@@ -1742,12 +1742,12 @@ async def tarifas_colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE)
     '''
     Tarifas vigentes de las lanchas colectivas
     '''
-    await update.message.reply_text(texto_tarifas(html=True), parse_mode='HTML',
+    await context.tracked_reply(texto_tarifas(html=True), parse_mode='HTML',
                                     reply_markup=main_menu_keyboard)
     return ConversationHandler.END
 
 async def Interislena(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    await update.message.reply_text(
+    await context.tracked_reply(
         "De Interisleña tengo los horarios de Ida hacia la isla, de verano y de invierno. "
         "Y también el recorrido del Museo Sarmiento, que es el más pedido porque pasan "
         "todas las lanchas y tiene ida y vuelta. ¿Cuál querés?",
@@ -1768,13 +1768,13 @@ async def answer_interislena(update: Update, context: ContextTypes.DEFAULT_TYPE)
     elif 'verano' in user_response:
         return await responder_colectiva(update, context, 'Interisleña verano')
     else:
-        await update.message.reply_text(
+        await context.tracked_reply(
             "Perdón no entendí.",
             reply_markup=main_menu_keyboard
         )
         return ConversationHandler.END
 async def Jilguero(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    await update.message.reply_text("En qué sentido querés viajar? Ida a la isla o vuelta a Tigre?",
+    await context.tracked_reply("En qué sentido querés viajar? Ida a la isla o vuelta a Tigre?",
                                     reply_markup=ReplyKeyboardMarkup(
                                         [["Ida a la isla", "Vuelta a Tigre"]],
                                         one_time_keyboard=True,
@@ -1788,14 +1788,14 @@ async def answer_jilguero(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     elif 'vuelta' in user_response or 'tigre' in user_response:
         return await responder_colectiva(update, context, 'Jilguero vuelta')
     else:
-        await update.message.reply_text(
+        await context.tracked_reply(
             "Perdón no entendí.",
             reply_markup=main_menu_keyboard
         )
         return ConversationHandler.END
 async def LineasDelta(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     # Ask user for direction (Ida or Vuelta)
-    await update.message.reply_text(
+    await context.tracked_reply(
         "Qué recorrido necesitás? Ida a la isla o vuelta a Tigre?",
         reply_markup=ReplyKeyboardMarkup(
             [["Ida", "Vuelta"]],
@@ -1814,11 +1814,11 @@ async def direction(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     elif "vuelta" in user_choice:
         context.user_data['direction'] = 'vuelta a tigre'
     else:
-        await update.message.reply_text("Por favor, elegí 'Ida' o 'Vuelta'.")
+        await context.tracked_reply("Por favor, elegí 'Ida' o 'Vuelta'.")
         return ANSWER_direction
 
     # Ask if it's during the school period or not
-    await update.message.reply_text(
+    await context.tracked_reply(
         "En época escolar o no escolar?",
         reply_markup=ReplyKeyboardMarkup(
             [["Escolar", "No escolar"]],
@@ -1836,7 +1836,7 @@ async def schedule(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     elif "no escolar" in user_choice:
         context.user_data['epoca'] = 'no escolar'
     else:
-        await update.message.reply_text("Por favor, elegí 'Escolar' o 'No escolar'.")
+        await context.tracked_reply("Por favor, elegí 'Escolar' o 'No escolar'.")
         return ANSWER_schedule
 
     direccion = 'ida' if context.user_data['direction'] == 'ida a la isla' else 'vuelta'
@@ -1846,7 +1846,7 @@ async def suscribirme(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
     '''
     Permite al usuario elegir a qué suscribirse: mareas, hidrografia o windguru
     '''
-    await update.message.reply_text(
+    await context.tracked_reply(
         "¿A qué te gustaría suscribirte?",
         reply_markup=ReplyKeyboardMarkup(
             [["Mareas", "Hidrografia", "Windguru"]],
@@ -1865,7 +1865,7 @@ async def answer_suscribirme(update: Update, context: ContextTypes.DEFAULT_TYPE)
     elif user_response == "windguru":
         return await windguru_suscribir_directo(update, context)
     else:
-        await update.message.reply_text("No comprendí tu elección. Por favor, selecciona 'Mareas', 'Hidrografia' o 'Windguru'.")
+        await context.tracked_reply("No comprendí tu elección. Por favor, selecciona 'Mareas', 'Hidrografia' o 'Windguru'.")
         return ANSWER_suscribirme
 
 # Almaceneras data organized as a dictionary with title case keys
@@ -2081,7 +2081,7 @@ async def hidrografia(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
             lines = file.readlines()
         
         if not lines:
-            await update.message.reply_text("Lo siento, no tengo datos de mareas de hidrografía en este momento.")
+            await context.tracked_reply("Lo siento, no tengo datos de mareas de hidrografía en este momento.")
             return ConversationHandler.END
         
         # Format the data to be more readable
@@ -2122,11 +2122,11 @@ async def hidrografia(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         if _aviso:
             formatted_message += "\n" + _aviso
 
-        await update.message.reply_text(formatted_message, parse_mode='HTML')
+        await context.tracked_reply(formatted_message, parse_mode='HTML')
         
         # Check if subscription should be offered
         if user.id in user_experience['User ID'][user_experience['suscr_hidrografia_ofrecida'].isna()].values:
-            await update.message.reply_text("¿Querés suscribirte para recibir el pronóstico de mareas de Hidrografía Naval todos los días?",
+            await context.tracked_reply("¿Querés suscribirte para recibir el pronóstico de mareas de Hidrografía Naval todos los días?",
                 reply_markup=ReplyKeyboardMarkup(
                     [["Si", "No"]], one_time_keyboard=True, input_field_placeholder="Si o No?"
                 ),
@@ -2136,7 +2136,7 @@ async def hidrografia(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
             return ANSWER_hidrografia_suscribir
         
     except Exception as e:
-        await update.message.reply_text("Lo siento, ocurrió un error al procesar los datos de mareas.")
+        await context.tracked_reply("Lo siento, ocurrió un error al procesar los datos de mareas.")
     
     return ConversationHandler.END
 
@@ -2153,7 +2153,7 @@ async def hidrografia_suscribir(update: Update, context: ContextTypes.DEFAULT_TY
         #Chequeo si ya está suscrito
         user_id = update.message.from_user.id
         if user_id in subscribers_hidrografia['User ID'].values:
-            await update.message.reply_text("Me parece que ya estabas suscriptx vos! Igual te voy a estar enviando los pronósticos de Hidrografía Naval todos los días")
+            await context.tracked_reply("Me parece que ya estabas suscriptx vos! Igual te voy a estar enviando los pronósticos de Hidrografía Naval todos los días")
         #Si no está suscrito lo subo a la lista
         else:
             user_info = {"User ID": [update.message.from_user.id],
@@ -2163,10 +2163,10 @@ async def hidrografia_suscribir(update: Update, context: ContextTypes.DEFAULT_TY
             user_df = pd.DataFrame(user_info)
             subscribers_hidrografia = pd.concat([subscribers_hidrografia, user_df], ignore_index=True)
             subscribers_hidrografia.to_csv(subscribers_hidrografia_path, index=False)
-            await update.message.reply_text("¡Gracias por suscribirte! Voy a intentar mandarte el pronóstico de mareas de Hidrografía Naval una vez al día.")
+            await context.tracked_reply("¡Gracias por suscribirte! Voy a intentar mandarte el pronóstico de mareas de Hidrografía Naval una vez al día.")
         return ConversationHandler.END
     if user_response == 'no':
-        await update.message.reply_text("Bueno dale! avisame si necesitás algo más")
+        await context.tracked_reply("Bueno dale! avisame si necesitás algo más")
         await context.bot.send_message(
             chat_id=update.effective_chat.id,
             text=generate_main_menu(),

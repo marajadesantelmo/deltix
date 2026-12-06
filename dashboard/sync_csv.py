@@ -42,8 +42,9 @@ ROOT           = Path(__file__).parent.parent
 TIMESTAMP_FILE = Path(__file__).parent / ".last_sync"
 
 FILES = [
-    ("web_interactions.csv",  ROOT / "web_interactions.csv"),
-    ("tg_interactions.csv",   ROOT / "tg_interactions.csv"),
+    ("web_interactions.csv",      ROOT / "web_interactions.csv"),
+    ("tg_interactions.csv",       ROOT / "tg_interactions.csv"),
+    ("chat_history_export.csv",   ROOT / "chat_history_export.csv"),
 ]
 
 # ── Descarga ──────────────────────────────────────────────────────────────────
