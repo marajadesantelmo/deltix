@@ -145,6 +145,37 @@ class Handlers(unittest.TestCase):
     def ubicacion(self, lat=LAT, lon=LON):
         return types.SimpleNamespace(latitude=lat, longitude=lon, horizontal_accuracy=10)
 
+    def elegir_sentido(self, boton=None):
+        return self.enviar(df.lanchas_sentido, boton or df.BOTON_IDA)
+
+    def test_primero_pregunta_para_donde_va(self):
+        # Desde el menú: la pregunta, después el botón para compartir la ubicación
+        _, resp = self.enviar(df.lanchas_pedir_ubicacion, df.BOTON_LANCHAS_CERCA)
+        self.assertIn(df.PREGUNTA_SENTIDO, resp[-1][0])
+        self.assertEqual(botones(resp[-1][1])[:2], [df.BOTON_IDA, df.BOTON_VUELTA])
+        _, resp = self.elegir_sentido(df.BOTON_VUELTA)
+        self.assertIn(df.BOTON_COMPARTIR_UBICACION, botones(resp[-1][1]))
+        # Con la ubicación calcula solo la vuelta y ofrece el otro sentido
+        _, resp = self.enviar(df.lanchas_cerca, ubicacion=self.ubicacion())
+        self.assertEqual(self.contexto.user_data['lanchas_resultado']['sentido'], 'vuelta')
+        self.assertIn(df.BOTON_IDA, botones(resp[-1][1]))
+        _, resp = self.elegir_sentido(df.BOTON_IDA)
+        self.assertEqual(self.contexto.user_data['lanchas_resultado']['sentido'], 'ida')
+
+    def test_ubicacion_sin_sentido_pregunta_antes_de_calcular(self):
+        _, resp = self.enviar(df.lanchas_cerca, ubicacion=self.ubicacion())
+        self.assertIn(df.PREGUNTA_SENTIDO, resp[-1][0])
+        self.assertNotIn('lanchas_resultado', self.contexto.user_data)
+        _, resp = self.elegir_sentido()
+        self.assertTrue(resp[-1][0].startswith("Próximas lanchas cerca de vos"))
+
+    def test_boton_de_ubicacion_como_texto_no_vuelve_a_preguntar(self):
+        # Telegram de computadora manda el botón como texto
+        self.elegir_sentido()
+        _, resp = self.enviar(df.lanchas_pedir_ubicacion, df.BOTON_COMPARTIR_UBICACION)
+        self.assertIn("clip 📎", resp[-1][0])
+        self.assertEqual(self.contexto.user_data['lanchas_sentido']['sentido'], 'ida')
+
     def test_menu_sin_muelles_no_muestra_mis_muelles(self):
         _, resp = self.enviar(df.colectivas, "colectivas")
         texto, teclado = resp[-1]
@@ -154,6 +185,7 @@ class Handlers(unittest.TestCase):
 
     def test_circuito_completo(self):
         # 1. Ubicación por GPS: resultado con la oferta de guardar
+        self.elegir_sentido()
         _, resp = self.enviar(df.lanchas_cerca, ubicacion=self.ubicacion())
         texto, teclado = resp[-1]
         self.assertIn("¿Querés guardar esta ubicación", texto)
@@ -176,12 +208,15 @@ class Handlers(unittest.TestCase):
         self.assertIn("📌 Casa", botones(resp[-1][1]))
         self.assertIn(df.BOTON_MIS_MUELLES, botones(resp[-1][1]))
 
-        # 5. Desde el muelle: calcula con el nombre y sin ofrecer guardarlo de nuevo
+        # 5. Desde el muelle: pregunta para dónde va (el menú olvidó el sentido),
+        # calcula con el nombre y sin ofrecer guardarlo de nuevo
         _, resp = self.enviar(df.lanchas_muelle, "📌 Casa")
+        self.assertIn(df.PREGUNTA_SENTIDO, resp[-1][0])
+        _, resp = self.elegir_sentido()
         texto, teclado = resp[-1]
         self.assertIn("Casa", texto)
         self.assertNotIn(df.BOTON_GUARDAR_MUELLE, botones(teclado))
-        self.assertIn(df.BOTON_LANCHAS_CERCA, botones(teclado))      # la alternativa: el GPS
+        self.assertIn(df.BOTON_COMPARTIR_UBICACION, botones(teclado))      # la alternativa: el GPS
         self.assertTrue(any(b.startswith("📏 Ampliar") for b in botones(teclado)))
 
         # 6. Con el GPS a 100 m del muelle guardado no vuelve a ofrecer guardar
@@ -197,6 +232,7 @@ class Handlers(unittest.TestCase):
 
     def test_muelle_desde_el_menu_de_colectivas(self):
         self.base.guardar(self.USUARIO, "Casa", LAT, LON)
+        self.elegir_sentido()
         _, resp = self.enviar(df.answer_colectivas, "📌 Casa")
         self.assertIn("Casa", resp[-1][0])
 
@@ -212,6 +248,7 @@ class Handlers(unittest.TestCase):
 
     def test_lejos_de_los_recorridos_ofrece_buscar_en_el_mapa(self):
         # Centro de Buenos Aires: ninguna colectiva a menos de 1 km
+        self.elegir_sentido()
         _, resp = self.enviar(df.lanchas_cerca, ubicacion=self.ubicacion(-34.6037, -58.3816))
         texto, teclado = resp[-1]
         self.assertIn("a menos de 1 km", texto)
@@ -222,6 +259,7 @@ class Handlers(unittest.TestCase):
         self.assertIn("clip 📎", resp[-1][0])
 
     def test_sin_base_no_ofrece_guardar(self):
+        self.elegir_sentido()
         with mock.patch.object(df.muelles_db, 'listar', lambda u: None):
             _, resp = self.enviar(df.lanchas_cerca, ubicacion=self.ubicacion())
         self.assertNotIn(df.BOTON_GUARDAR_MUELLE, botones(resp[-1][1]))

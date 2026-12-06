@@ -25,6 +25,8 @@ from tarifas_colectivas import texto_tarifas
 from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, VIGENCIA_UBICACION_MIN, aviso_precision,
                               botones_radio, pide_lanchas_cerca, proximas_lanchas, radio_en_texto,
                               radio_texto, texto_de_resultado, RADIO_MUELLE_M,
+                              BOTON_IDA, BOTON_VUELTA, PREGUNTA_SENTIDO, boton_otro_sentido,
+                              sentido_del_boton,
                               hay_recorridos_cerca, BOTON_BUSCAR_EN_MAPA)
 from mapa_lanchas import png as mapa_png
 import muelles_telegram as muelles_db
@@ -1271,7 +1273,11 @@ async def responder_colectiva(update: Update, context: ContextTypes.DEFAULT_TYPE
 # Mismo texto que en la web. Empieza con 📍 porque así lo reconoce FILTRO_PIDE_LANCHAS_CERCA
 # en los clientes que mandan el botón como texto.
 BOTON_LANCHAS_CERCA = "📍 Calcular horario en que pasa por mi muelle"
+BOTON_COMPARTIR_UBICACION = "📍 Compartir mi ubicación"
 BOTON_LANCHAS_ACTUALIZAR = "📍 Actualizar ubicación"
+# Antes de calcular, Deltix pregunta para dónde va: cada respuesta muestra un solo
+# sentido. El sentido elegido vale VIGENCIA_UBICACION_MIN minutos desde la última
+# respuesta; entrar de nuevo por el menú o por /colectivas lo vuelve a preguntar.
 BOTON_LANCHAS_MAPA = "🗺️ Mapa"
 BOTON_MIS_MUELLES = "⭐ Mis muelles"
 BOTON_GUARDAR_MUELLE = "⭐ Guardar como mi muelle"
@@ -1300,10 +1306,33 @@ def _primera_vez_calcular(user_id):
         return False
 
 
-def _teclado_pedir_ubicacion():
-    return ReplyKeyboardMarkup(
-        [[KeyboardButton(BOTON_LANCHAS_CERCA, request_location=True)], ["/colectivas", "/menu"]],
-        one_time_keyboard=True, input_field_placeholder="Compartí tu ubicación")
+def _teclado_pedir_ubicacion(guardados=None):
+    """Botón para compartir la ubicación y, si hay, los muelles guardados."""
+    filas = [[KeyboardButton(BOTON_COMPARTIR_UBICACION, request_location=True)]]
+    filas += _filas_muelles(guardados or [])
+    filas.append(["/colectivas", "/menu"])
+    return ReplyKeyboardMarkup(filas, one_time_keyboard=True, input_field_placeholder="Compartí tu ubicación")
+
+
+def _teclado_sentido():
+    return ReplyKeyboardMarkup([[BOTON_IDA, BOTON_VUELTA], ["/colectivas", "/menu"]],
+                               one_time_keyboard=True, input_field_placeholder="Para dónde vas")
+
+
+def _sentido_vigente(context):
+    """'ida' o 'vuelta' si se eligió hace poco; si no, None."""
+    s = context.user_data.get('lanchas_sentido')
+    if s and time.time() - s['cuando'] <= VIGENCIA_UBICACION_MIN * 60:
+        return s['sentido']
+    return None
+
+
+def _ubicacion_vigente(context):
+    """La última ubicación si sirve todavía: la de un muelle guardado no vence."""
+    u = context.user_data.get('lanchas_ubicacion')
+    if u and (u.get('muelle') or time.time() - u['cuando'] <= VIGENCIA_UBICACION_MIN * 60):
+        return u
+    return None
 
 
 def _teclado_lanchas(r, con_mapa, desde_muelle=False, ofrecer_guardar=False, ofrecer_buscar=False):
@@ -1319,28 +1348,58 @@ def _teclado_lanchas(r, con_mapa, desde_muelle=False, ofrecer_guardar=False, ofr
     if cortos:
         filas.append(cortos)
     # Desde un muelle la alternativa es el GPS; desde el GPS, volver a tomarlo
-    filas.append([KeyboardButton(BOTON_LANCHAS_CERCA if desde_muelle else BOTON_LANCHAS_ACTUALIZAR,
+    filas.append([KeyboardButton(BOTON_COMPARTIR_UBICACION if desde_muelle else BOTON_LANCHAS_ACTUALIZAR,
                                  request_location=True)])
-    filas.append(["/colectivas", "/menu"])
+    # El otro sentido, en la misma fila que volver
+    filas.append(boton_otro_sentido(r.get('sentido')) + ["/colectivas", "/menu"])
     return ReplyKeyboardMarkup(filas, one_time_keyboard=True,
                                input_field_placeholder="Mapa, ampliar, actualizar o volver")
 
 
 async def lanchas_pedir_ubicacion(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     '''
-    Pide la ubicación para buscar las lanchas cercanas (comando /cerca o pedido escrito)
+    Entrada al cálculo por muelle (botón del menú, /cerca o pedido escrito):
+    primero pregunta para dónde va.
+
+    Los botones que piden la ubicación ("📍 Compartir mi ubicación", "📍 Actualizar
+    ubicación") llegan como texto en Telegram de computadora: ahí no se vuelve a
+    preguntar el sentido, se explica cómo mandar la ubicación.
     '''
+    texto = (update.message.text or '').strip()
+    if texto in (BOTON_COMPARTIR_UBICACION, BOTON_LANCHAS_ACTUALIZAR):
+        return await _pedir_ubicacion(update, context)
+    context.user_data.pop('lanchas_sentido', None)
+    context.user_data.pop('lanchas_ubicacion', None)
     usuario = update.effective_user.id if update.effective_user else None
     intro = INTRO_CALCULAR + "\n\n" if _primera_vez_calcular(usuario) else ""
+    await update.message.reply_text(intro + PREGUNTA_SENTIDO, reply_markup=_teclado_sentido())
+    return ConversationHandler.END
+
+
+async def _pedir_ubicacion(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    guardados = (await asyncio.to_thread(muelles_db.listar, update.effective_user.id)
+                 if update.effective_user else None) or []
+    o_muelle = " o elegí uno de tus muelles 📌" if guardados else ""
     await update.message.reply_text(
-        intro +
-        "📍 Para calcularlo necesito la ubicación de tu muelle: tocá el botón "
-        f"«{BOTON_LANCHAS_CERCA}» de abajo y aceptá compartirla. La uso para esta respuesta "
-        "y no la guardo, salvo que después me pidas guardarla en «⭐ Mis muelles».\n\n"
+        f"📍 Tocá «{BOTON_COMPARTIR_UBICACION}» y aceptá compartirla{o_muelle}. La uso para esta "
+        f"respuesta y no la guardo, salvo que después me pidas guardarla en «{BOTON_MIS_MUELLES}».\n\n"
         "Si no estás en el muelle, o el botón no aparece (en Telegram de computadora, por "
         "ejemplo), mandá la ubicación con el clip 📎 → Ubicación y mové el alfiler hasta el muelle.",
-        reply_markup=_teclado_pedir_ubicacion())
+        reply_markup=_teclado_pedir_ubicacion(guardados))
     return ConversationHandler.END
+
+
+async def lanchas_sentido(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    '''
+    Botones "🏝️ De Tigre a la isla" / "🏙️ De la isla a Tigre": calcula si ya hay
+    ubicación (o muelle), y si no la pide
+    '''
+    sentido = sentido_del_boton(update.message.text) or 'ida'
+    context.user_data['lanchas_sentido'] = {'sentido': sentido, 'cuando': time.time()}
+    if _ubicacion_vigente(context):
+        return await _responder_lanchas_cerca(update, context)
+    context.user_data.pop('lanchas_ubicacion', None)
+    return await _pedir_ubicacion(update, context)
 
 
 async def _responder_lanchas_cerca(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -1351,8 +1410,11 @@ async def _responder_lanchas_cerca(update: Update, context: ContextTypes.DEFAULT
     clave_radio = 'lanchas_radio_muelle' if muelle else 'lanchas_radio'
     radio = context.user_data.get(clave_radio, RADIO_MUELLE_M if muelle else RADIO_LANCHAS)
     # El cálculo recorre unos miles de puntos: en otro hilo, para no frenar al bot.
+    sentido = (context.user_data.get('lanchas_sentido') or {}).get('sentido')
+    if sentido:      # el sentido sigue valiendo mientras la persona consulta
+        context.user_data['lanchas_sentido']['cuando'] = time.time()
     r = await asyncio.to_thread(proximas_lanchas, u['lat'], u['lon'],
-                                momento=update.message.date, radio_m=radio)
+                                momento=update.message.date, radio_m=radio, sentido=sentido)
     texto = texto_de_resultado(r, muelle=muelle) + aviso_precision(u['precision'])
     context.user_data['lanchas_resultado'] = r       # para dibujar el mapa si lo pide
 
@@ -1391,8 +1453,9 @@ async def lanchas_mapa(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
     u = context.user_data.get('lanchas_ubicacion')
     if not r or not u:
         await update.message.reply_text(
-            f"No tengo una consulta para dibujar. Tocá «{BOTON_LANCHAS_CERCA}» y compartí tu ubicación.",
-            reply_markup=_teclado_pedir_ubicacion())
+            f"No tengo una consulta para dibujar. Tocá «{BOTON_LANCHAS_CERCA}» en /colectivas.",
+            reply_markup=ReplyKeyboardMarkup([[BOTON_LANCHAS_CERCA], ["/colectivas", "/menu"]],
+                                             one_time_keyboard=True))
         return ConversationHandler.END
     try:
         imagen = await asyncio.to_thread(mapa_png, r, u['lat'], u['lon'])
@@ -1421,6 +1484,9 @@ async def lanchas_cerca(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
     # explicación de la primera vez sale acá, antes del resultado.
     if _primera_vez_calcular(update.effective_user.id if update.effective_user else None):
         await update.message.reply_text(INTRO_CALCULAR)
+    if not _sentido_vigente(context):
+        await update.message.reply_text(PREGUNTA_SENTIDO, reply_markup=_teclado_sentido())
+        return ConversationHandler.END
     return await _responder_lanchas_cerca(update, context)
 
 
@@ -1437,7 +1503,7 @@ async def lanchas_radio(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
         context.user_data.pop('lanchas_ubicacion', None)
         await update.message.reply_text(
             f"Listo, busco hasta {radio_texto(radio)}. Mandame de nuevo tu ubicación con el botón "
-            f"«{BOTON_LANCHAS_CERCA}» (la anterior tiene más de {VIGENCIA_UBICACION_MIN} minutos).",
+            f"«{BOTON_COMPARTIR_UBICACION}» (la anterior tiene más de {VIGENCIA_UBICACION_MIN} minutos).",
             reply_markup=_teclado_pedir_ubicacion())
         return ConversationHandler.END
     return await _responder_lanchas_cerca(update, context)
@@ -1477,6 +1543,9 @@ async def lanchas_muelle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     context.user_data['lanchas_ubicacion'] = {
         'lat': m['lat'], 'lon': m['lon'], 'precision': None, 'cuando': time.time(), 'muelle': m['nombre']}
     context.user_data.pop('lanchas_radio_muelle', None)     # cada muelle arranca en 200 m
+    if not _sentido_vigente(context):
+        await update.message.reply_text(PREGUNTA_SENTIDO, reply_markup=_teclado_sentido())
+        return ConversationHandler.END
     return await _responder_lanchas_cerca(update, context)
 
 
@@ -1600,8 +1669,9 @@ async def colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     # Dos grupos, como en la web: arriba las tablas de cada empresa (salidas y
     # llegadas a la Fluvial de Tigre) y, en su propia fila al final, el cálculo para
     # el muelle. Telegram no deja darle color a un botón: lo separa el texto.
-    teclado = [["Jilguero", "Interisleña", "Lineas Delta"], ["💲 Tarifas"],
-               [KeyboardButton(BOTON_LANCHAS_CERCA, request_location=True)]]
+    # El botón del muelle no pide la ubicación de una: primero se pregunta para dónde va
+    context.user_data.pop('lanchas_sentido', None)
+    teclado = [["Jilguero", "Interisleña", "Lineas Delta"], ["💲 Tarifas"], [BOTON_LANCHAS_CERCA]]
     # Los muelles guardados y "⭐ Mis muelles" aparecen solo si hay alguno
     guardados = (await asyncio.to_thread(muelles_db.listar, update.effective_user.id)
                  if update.effective_user else None) or []

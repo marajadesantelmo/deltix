@@ -860,7 +860,25 @@
     const CLAVE_RADIO_LANCHAS = 'deltix_radio_lanchas';
     let ultimaUbicacion = null;
     let ultimoMuelle = null;     // muelle de la última consulta, o null si fue con el GPS
-    const esBotonLanchasCerca = t => t.startsWith('📍') || t.startsWith('📏') || t.startsWith(PREFIJO_MUELLE);
+    // Para dónde va ("ida" o "vuelta"): la página lo pregunta antes de calcular y vale
+    // 10 minutos desde la última consulta. "📍 Calcular horario..." lo vuelve a preguntar.
+    let sentidoLanchas = null;   // { sentido, cuando }
+    let muellePendiente = null;  // muelle tocado antes de elegir el sentido
+    const esBotonSentido = t => t === CONFIG_MUELLES.ida || t === CONFIG_MUELLES.vuelta;
+    const sentidoVigente = () =>
+      sentidoLanchas && Date.now() - sentidoLanchas.cuando < 10 * 60000 ? sentidoLanchas.sentido : null;
+    const esBotonLanchasCerca = t => t.startsWith('📍') || t.startsWith('📏') || t.startsWith(PREFIJO_MUELLE) ||
+                                     esBotonSentido(t);
+    // La pregunta la hace la página, sin ir al servidor: la ubicación se pide recién
+    // al tocar la respuesta (el navegador la pide dentro de un toque).
+    function preguntarSentido(texto, intro) {
+      transitionToChat();
+      input.value = ''; input.style.height = 'auto';
+      addMessage('user', texto);
+      if (intro) addMessage('bot', intro);
+      addMessage('bot', CONFIG_MUELLES.pregunta_sentido, [],
+                 [CONFIG_MUELLES.ida, CONFIG_MUELLES.vuelta, 'Horarios de colectivas']);
+    }
 
     function radioDelBoton(texto) {
       const m = texto.match(/(\d+(?:[.,]\d+)?)\s*(km|m)\b/i);
@@ -895,6 +913,26 @@
       return { muelle: { nombre: m.nombre, lat: m.lat, lon: m.lon } };
     }
     function datosLanchasCerca(texto) {
+      return datosDelLugar(texto).then(datos => {
+        const sentido = sentidoVigente();
+        if (sentido) {
+          sentidoLanchas.cuando = Date.now();     // vale mientras la persona sigue consultando
+          datos.sentido = sentido;
+        }
+        return datos;
+      });
+    }
+    function datosDelLugar(texto) {
+      // Botón de sentido: el muelle tocado antes de elegirlo, el de la última consulta
+      // o la ubicación (la última si es reciente)
+      if (esBotonSentido(texto)) {
+        if (muellePendiente) { ultimoMuelle = muellePendiente; muellePendiente = null; }
+        if (ultimoMuelle) return Promise.resolve(datosDeMuelle(ultimoMuelle));
+        const radio = parseInt(leerPreferencia(CLAVE_RADIO_LANCHAS), 10) || null;
+        const reciente = ultimaUbicacion && Date.now() - ultimaUbicacion.cuando < 10 * 60000;
+        const ubicacion = reciente ? Promise.resolve(datosDeUbicacion(ultimaUbicacion)) : pedirUbicacion();
+        return ubicacion.then(datos => radio ? Object.assign(datos, { radio_m: radio }) : datos);
+      }
       // Desde un muelle: el radio de los muelles (200 m, lo pone el servidor), no el
       // que se guardó para el GPS, o el del botón "Ampliar". El nombre del muelle no
       // se lee como radio ("Km 12").
@@ -1287,6 +1325,19 @@
         if (text === CHIP_CALCULAR && !leerPreferencia(CLAVE_INTRO_CALCULAR)) {
           intro = 'Te voy a calcular a qué horario aproximadamente debería pasar alguna lancha por tu muelle 🚤';
           guardarPreferencia(CLAVE_INTRO_CALCULAR, '1');
+        }
+        // Primero, para dónde va. "Calcular" empieza de cero: después pide el GPS.
+        if (text === CHIP_CALCULAR) {
+          sentidoLanchas = null; muellePendiente = null; ultimoMuelle = null; ultimaUbicacion = null;
+          preguntarSentido(text, intro);
+          return;
+        }
+        if (text.startsWith(PREFIJO_MUELLE) && !sentidoVigente()) {
+          muellePendiente = muelleDelChip(text);
+          if (muellePendiente) { preguntarSentido(text, intro); return; }
+        }
+        if (esBotonSentido(text)) {
+          sentidoLanchas = { sentido: text === CONFIG_MUELLES.vuelta ? 'vuelta' : 'ida', cuando: Date.now() };
         }
         submit(datosLanchasCerca(text), intro);   // la ubicación se pide ya, dentro del toque
         return;

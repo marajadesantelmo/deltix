@@ -16,6 +16,7 @@ MUSEO = (-34.3830, -58.5768)          # muelle del Museo Sarmiento, Río Sarmien
 MUELLE_RIO_CAPITAN = (-34.33331, -58.56089)
 ESTACION_TIGRE = (-34.4210, -58.5800)
 MUELLE_ESCOBAR = (-34.2468, -58.7309)
+CARAPACHAY = (-34.3846, -58.5996)     # un muelle sobre el Carapachay, a ~5 km de Tigre
 OBELISCO = (-34.6037, -58.3816)
 
 
@@ -110,8 +111,26 @@ class Pasadas(unittest.TestCase):
     def test_texto_desde_un_muelle_favorito(self):
         r = proximas_lanchas(*MUSEO, momento=datetime(2026, 11, 30, 16, 5))
         texto = texto_de_resultado(r, muelle='Casa')
-        self.assertTrue(texto.startswith('🛥️ Próximas lanchas por tu muelle «Casa» · Río Sarmiento'))
+        self.assertTrue(texto.startswith('Próximas lanchas por tu muelle «Casa» · Río Sarmiento · lunes 30/11 16:05'))
         self.assertIn('Interisleña', texto)
+        self.assertIn('Las horas son estimadas. Confirmá con la empresa.', texto)
+        self.assertNotIn('±', texto)
+
+    def test_un_solo_sentido(self):
+        momento = datetime(2026, 12, 5, 21, 3)       # sábado a la noche
+        for sentido in ('ida', 'vuelta'):
+            r = proximas_lanchas(*CARAPACHAY, momento=momento, radio_m=RADIO_MUELLE_M, sentido=sentido)
+            self.assertTrue(r['pasadas'])
+            self.assertEqual({p['sentido'] for p in r['pasadas']}, {sentido})
+
+    def test_la_serna_va_por_todo_el_carapachay(self):
+        # La vuelta de Jilguero del domingo (Durazno, La Serna y Carapachay, llega
+        # 07:15) pasa por el Carapachay. El recorrido armado cortaba por el Luján y
+        # el Caraguatá, y esa lancha no aparecía en los muelles del Carapachay.
+        r = proximas_lanchas(*CARAPACHAY, momento=datetime(2026, 12, 5, 21, 3),
+                             radio_m=RADIO_MUELLE_M, sentido='vuelta')
+        primera = r['pasadas'][0]
+        self.assertEqual((primera['linea'], f"{primera['hora_terminal']:%H:%M}"), ('jilguero', '07:15'))
 
     def test_muelle_favorito_lejos_de_los_recorridos(self):
         r = proximas_lanchas(*OBELISCO, momento=datetime(2026, 12, 1, 10, 0))

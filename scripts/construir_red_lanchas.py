@@ -16,7 +16,8 @@ Si solo cambian horas o días, no hace falta.
 
 Cómo se arma cada recorrido: desde el muelle de la terminal se busca el camino
 por el agua hasta el primer río de la lista; de ahí la lancha sigue por ese río
-hasta cruzarse con el segundo, y así. Del último río se toman hasta 10 km desde
+hasta cruzarse con el segundo, y así. Si un río no toca al siguiente, se busca el
+camino que se aparta menos de él. Del último río se toman hasta 10 km desde
 donde entra (o hasta el punto "hasta" del servicio). Hasta dónde llega cada
 lancha dentro de eso lo decide proximas_lanchas.py con la duración del viaje.
 
@@ -54,6 +55,9 @@ UNION_MAXIMA_KM = 0.3   # une puntas sueltas de cauces que en OSM no se tocan
 SEPARACION_KM = 0.12    # un punto guardado cada ~120 m de recorrido
 TRAMO_MAXIMO_KM = 0.1   # los tramos de OSM más largos se parten (ver Red)
 ULTIMO_RIO_MAX_KM = 10  # del último río se toma hasta esta distancia desde donde entra la lancha
+# Si un río de la lista no toca al siguiente, la lancha sigue igual por el río en el
+# que está: cada km fuera de él cuenta como este número de km al elegir el camino.
+RECARGO_FUERA_DEL_RIO = 3
 
 
 def normalizar(texto):
@@ -181,26 +185,35 @@ class Red:
     def mas_cercano(self, lat, lon):
         return min(self.coord, key=lambda n: km_entre(lat, lon, *self.coord[n]))
 
-    def camino(self, origen, destinos):
-        """Dijkstra desde origen hasta el destino más cercano. Devuelve [(nodo, km acumulado)]."""
-        dist = {origen: 0.0}
+    def camino(self, origen, destinos, preferido=None):
+        """Dijkstra desde origen hasta el destino más cercano. Devuelve [(nodo, km acumulado)].
+
+        preferido: nodos del río en el que está la lancha. Salir de él cuesta
+        RECARGO_FUERA_DEL_RIO veces más, así que el camino sigue por ese río todo lo
+        que puede (Carapachay → La Serna va por todo el Carapachay, no corta por el
+        Luján y el Caraguatá). Los km devueltos son siempre los reales.
+        """
+        costo = {origen: 0.0}
+        km = {origen: 0.0}
         previo = {}
         cola = [(0.0, origen)]
         while cola:
-            d, n = heapq.heappop(cola)
-            if d > dist.get(n, math.inf):
+            c, n = heapq.heappop(cola)
+            if c > costo.get(n, math.inf):
                 continue
             if n in destinos:
                 tramo = [n]
                 while tramo[-1] in previo:
                     tramo.append(previo[tramo[-1]])
-                return [(m, dist[m]) for m in reversed(tramo)]
+                return [(m, km[m]) for m in reversed(tramo)]
             for m, w in self.vecinos[n].items():
-                nd = d + w
-                if nd < dist.get(m, math.inf):
-                    dist[m] = nd
+                fuera = preferido is not None and not (n in preferido and m in preferido)
+                nc = c + w * (RECARGO_FUERA_DEL_RIO if fuera else 1)
+                if nc < costo.get(m, math.inf):
+                    costo[m] = nc
+                    km[m] = km[n] + w
                     previo[m] = n
-                    heapq.heappush(cola, (nd, m))
+                    heapq.heappush(cola, (nc, m))
         return None
 
     def recorrer_cauce(self, origen, nodos, tope_km=math.inf):
@@ -264,7 +277,7 @@ def armar_recorrido(red, inicio, rios, lat_minima=None, hasta=None):
             continue
         if actual not in nodos:
             tramo = red.seguir_cauce(actual, nodos_actual, nodos) if nodos_actual else None
-            tramo = tramo or red.camino(actual, nodos)
+            tramo = tramo or red.camino(actual, nodos, preferido=nodos_actual)
             if tramo is None:
                 faltan.append(rio)
                 continue

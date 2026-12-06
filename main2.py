@@ -61,6 +61,7 @@ HANDLER_RESPONSE_TYPES = {
     "lanchas_radio":           "colectivas",
     "lanchas_mapa":            "colectivas",
     "lanchas_pedir_ubicacion": "colectivas",
+    "lanchas_sentido":         "colectivas",
     "lanchas_muelle":              "colectivas",
     "mis_muelles":                 "colectivas",
     "guardar_muelle_pedir_nombre": "colectivas",
@@ -616,6 +617,8 @@ if __name__ == '__main__':
         wrap_handler_with_tracking(MessageHandler(filters.LOCATION & filters.UpdateType.MESSAGE, lanchas_cerca)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex('^\U0001F4CF'), lanchas_radio)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex('^\U0001F5FA'), lanchas_mapa)),
+        # "🏝️ De Tigre a la isla" / "🏙️ De la isla a Tigre": el sentido del cálculo
+        wrap_handler_with_tracking(MessageHandler(filters.Regex('^(\U0001F3DD|\U0001F3D9)'), lanchas_sentido)),
         wrap_handler_with_tracking(MessageHandler(FILTRO_PIDE_LANCHAS_CERCA, lanchas_pedir_ubicacion)),
         # Muelles favoritos: "📌 <nombre>", "⭐ Mis muelles", "⭐ Guardar como mi muelle"
         # y "🗑️ Borrar ...". Antes que los regex genéricos, para que un muelle llamado

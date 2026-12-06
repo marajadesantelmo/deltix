@@ -24,7 +24,8 @@ from proximas_lanchas import hay_recorridos_cerca, BOTON_BUSCAR_EN_MAPA
 from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, RADIO_MUELLE_M, BOTON_MIS_MUELLES as CHIP_MIS_MUELLES,
                               aviso_precision, botones_radio,
                               pide_lanchas_cerca, proximas_lanchas, radio_en_texto,
-                              texto_de_resultado)
+                              texto_de_resultado, BOTON_IDA, BOTON_VUELTA, PREGUNTA_SENTIDO,
+                              boton_otro_sentido, sentido_del_boton)
 from mapa_lanchas import para_web as mapa_para_web
 from niveles_agua import ESCALA_PARA_LLM, frase
 from mareas_frescura import (aviso_tabla_vieja, aviso_png_viejo, leer_validez,
@@ -1116,7 +1117,8 @@ SEPARADOR_CHIPS = "§"
 TITULO_TABLAS_FLUVIAL = "Horarios de salida y llegada a la Fluvial de Tigre"
 CONFIG_MUELLES = {'prefijo': PREFIJO_MUELLE, 'boton': CHIP_MIS_MUELLES, 'largo_nombre': LARGO_NOMBRE_MUELLE,
                   'calcular': CHIP_LANCHAS_CERCA, 'separador': SEPARADOR_CHIPS,
-                  'radio_muelle': RADIO_MUELLE_M, 'buscar_en_mapa': BOTON_BUSCAR_EN_MAPA}
+                  'radio_muelle': RADIO_MUELLE_M, 'buscar_en_mapa': BOTON_BUSCAR_EN_MAPA,
+                  'ida': BOTON_IDA, 'vuelta': BOTON_VUELTA, 'pregunta_sentido': PREGUNTA_SENTIDO}
 # Cierre de todas las respuestas de "Lanchas cerca"
 _CHIPS_FINALES_LANCHAS = [CHIP_MIS_MUELLES, "Horarios de colectivas"]
 _LANCHAS_CON_MUELLES = f"\nTambién podés consultar por un muelle guardado en «{CHIP_MIS_MUELLES}», sin usar el GPS."
@@ -1134,7 +1136,8 @@ _LANCHAS_SIN_UBICACION = {
 
 def _pide_lanchas_cerca(texto):
     t = texto.strip()
-    return t.startswith(('📍', '📏', PREFIJO_MUELLE)) or pide_lanchas_cerca(t)
+    return (t.startswith(('📍', '📏', PREFIJO_MUELLE)) or sentido_del_boton(t) is not None
+            or pide_lanchas_cerca(t))
 
 
 def _nombra_muelle(texto):
@@ -1182,6 +1185,12 @@ def _radio_pedido(dispositivo, texto, por_defecto=RADIO_LANCHAS):
     if _es_numero(radio) and 100 <= radio <= 5000:
         return int(radio)
     return radio_en_texto(texto) or por_defecto
+
+
+def _sentido_pedido(dispositivo, texto):
+    """'ida' o 'vuelta': el que eligió la persona en la página (o el botón tocado), o None."""
+    sentido = dispositivo.get('sentido')
+    return sentido if sentido in ('ida', 'vuelta') else sentido_del_boton(texto)
 
 
 def _momento_del_dispositivo(dispositivo):
@@ -1233,16 +1242,19 @@ def handle_lanchas_cerca(user_input, dispositivo):
     # él. En "📌 Casa 2 km", "2 km" es parte del nombre del muelle, no el radio.
     base = RADIO_MUELLE_M if nombre_muelle else RADIO_LANCHAS
     radio = _radio_pedido(dispositivo, '' if nombra_muelle else user_input, base)
-    r = proximas_lanchas(lat, lon, momento=_momento_del_dispositivo(dispositivo), radio_m=radio)
+    # Antes de calcular, la página pregunta para dónde va: se muestra solo ese sentido
+    sentido = _sentido_pedido(dispositivo, user_input)
+    r = proximas_lanchas(lat, lon, momento=_momento_del_dispositivo(dispositivo), radio_m=radio, sentido=sentido)
     reply = texto_de_resultado(r, muelle=nombre_muelle) + aviso_precision(precision)
-    chips = botones_radio(radio, r['rio'] is not None, base=base)
+    chips = boton_otro_sentido(sentido) + botones_radio(radio, r['rio'] is not None, base=base)
     if nombre_muelle:
         chips.append(CHIP_LANCHAS_CERCA)          # la alternativa: buscar con el GPS
     elif r['rio'] is not None:
         chips.append(CHIP_LANCHAS_ACTUALIZAR)
     desde = "muelle favorito · " if nombre_muelle else ""
     resp = {"reply": reply, "images": [], "quick_replies": chips + _CHIPS_FINALES_LANCHAS,
-            "registro": f"[lanchas cerca · {desde}radio {radio} m · {len(r['pasadas'])} lanchas]"}
+            "registro": f"[lanchas cerca · {desde}{sentido or 'ida y vuelta'} · radio {radio} m · "
+                        f"{len(r['pasadas'])} lanchas]"}
     # El mapa viaja con la respuesta y la página lo muestra solo si se toca "🗺️ Mapa";
     # si algo falla al dibujarlo, la respuesta sale igual. Desde un muelle no se marca
     # el centro: la página dibuja sus muelles encima.

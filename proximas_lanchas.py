@@ -196,14 +196,17 @@ def _hora(fecha, hhmm):
 
 # ── Función principal ──────────────────────────────────────────────────────
 
-def proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M, horizonte_horas=12):
+def proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M, horizonte_horas=None, sentido=None):
     """Próximas lanchas que pasan cerca de (lat, lon) a partir de momento.
 
     momento: datetime; si trae zona horaria se pasa a hora argentina. Por defecto, ahora.
     radio_m: hasta qué distancia del punto se buscan recorridos. Con radios grandes
     entran lanchas que pasan por otro río o arroyo; cada pasada dice a cuántos metros.
+    sentido: 'ida' (de la terminal a las islas), 'vuelta' (de las islas a la terminal)
+    o None para los dos. Con un solo sentido se mira más adelante (18 horas en vez
+    de 12), para que de noche aparezca la primera lancha de la mañana.
     Devuelve un dict con:
-      'momento', 'radio_m', 'dia' (lo que devuelve tipo_de_dia), 'temporadas',
+      'momento', 'radio_m', 'sentido', 'dia' (lo que devuelve tipo_de_dia), 'temporadas',
       'terminal': clave de la terminal si el punto está en una (tigre, escobar) o None,
       'rio': cauce más cercano por el que pasan lanchas, 'distancia_m' al recorrido,
       'pasadas': lista ordenada de dicts con
@@ -215,6 +218,8 @@ def proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M, horizo
       'avisos': textos para mostrar junto con los horarios.
     """
     d = _cargar()
+    if horizonte_horas is None:
+        horizonte_horas = 18 if sentido else 12
     if momento is None:
         momento = ahora()
     elif momento.tzinfo is not None:
@@ -225,7 +230,7 @@ def proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M, horizo
                         if _metros(lat, lon, v['lat'], v['lon']) <= RADIO_TERMINAL_M), None)
     cercanos = _recorridos_cercanos(lat, lon, radio_m)
     dia = tipo_de_dia(momento.date())
-    resultado = {'momento': momento, 'radio_m': radio_m, 'dia': dia, 'temporadas': temporadas(momento.date()),
+    resultado = {'momento': momento, 'radio_m': radio_m, 'sentido': sentido, 'dia': dia, 'temporadas': temporadas(momento.date()),
                  'terminal': en_terminal, 'rio': None, 'distancia_m': None, 'pasadas': [], 'avisos': []}
     if not cercanos:
         return resultado
@@ -239,7 +244,7 @@ def proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M, horizo
         codigo = tipo_de_dia(fecha)['codigo']
         temps = temporadas(fecha)
         for s in d['horarios']['servicios']:
-            if not _corre(s, codigo, temps):
+            if not _corre(s, codigo, temps) or (sentido and s['sentido'] != sentido):
                 continue
             linea = d['horarios']['lineas'][s['linea']]
             cerca = cercanos.get(_clave(linea['terminal'], s))
@@ -318,6 +323,22 @@ def distancia_texto(metros):
 # ── Radio de búsqueda, botones y pedidos escritos (los usan la web y Telegram) ──
 
 RADIOS = [600, 1000, 2000, 3000]          # los que ofrecen los botones de ampliar
+# Antes de calcular se pregunta para dónde va la persona; cada respuesta muestra un
+# solo sentido y ofrece el otro con su botón.
+BOTON_IDA = "🏝️ De Tigre a la isla"
+BOTON_VUELTA = "🏙️ De la isla a Tigre"
+PREGUNTA_SENTIDO = "¿Para dónde vas? 🚤"
+
+
+def sentido_del_boton(texto):
+    """'ida' o 'vuelta' según el botón de sentido tocado, o None."""
+    t = (texto or '').strip()
+    return 'ida' if t == BOTON_IDA else 'vuelta' if t == BOTON_VUELTA else None
+
+
+def boton_otro_sentido(sentido):
+    """El botón para ver el otro sentido después de una respuesta (lista vacía sin sentido)."""
+    return {'ida': [BOTON_VUELTA], 'vuelta': [BOTON_IDA]}.get(sentido, [])
 # Un lugar sirve como muelle favorito si pasa algún recorrido de colectiva a esta
 # distancia. Si no, en vez de ofrecer guardarlo se ofrece buscar el muelle en el mapa.
 RADIO_PARA_GUARDAR_M = 1000
@@ -384,9 +405,10 @@ def pide_lanchas_cerca(texto):
     return bool(_PIDE_LANCHAS_CERCA_RE.search(t))
 
 
-def texto_proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M):
+def texto_proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M, sentido=None):
     """Respuesta lista para mandar: próximas lanchas cerca del punto, con avisos."""
-    return texto_de_resultado(proximas_lanchas(lat, lon, momento=momento, cantidad=cantidad, radio_m=radio_m))
+    return texto_de_resultado(proximas_lanchas(lat, lon, momento=momento, cantidad=cantidad,
+                                               radio_m=radio_m, sentido=sentido))
 
 
 def texto_de_resultado(r, muelle=None):
@@ -397,8 +419,6 @@ def texto_de_resultado(r, muelle=None):
     """
     dia = r['dia']
     cuando = f"{NOMBRE_DIA[r['momento'].weekday()]} {r['momento']:%d/%m %H:%M}"
-    if dia['feriado']:
-        cuando += f" · feriado ({dia['feriado']}): horarios de domingo"
 
     if r['rio'] is None and muelle:
         return ("🛥️ No encontré recorridos de lanchas colectivas a menos de "
@@ -412,36 +432,35 @@ def texto_de_resultado(r, muelle=None):
 
     if r['terminal']:
         nombre = _cargar()['horarios']['terminales'][r['terminal']]['nombre']
-        encabezado = f"🛥️ Próximas lanchas en {nombre}"
+        encabezado = f"Próximas lanchas en {nombre} · {cuando}"
     elif muelle:
-        encabezado = (f"🛥️ Próximas lanchas por tu muelle «{muelle}» · {r['rio']} "
-                      f"(a {distancia_texto(r['distancia_m'])})")
+        encabezado = f"Próximas lanchas por tu muelle «{muelle}» · {r['rio']} · {cuando}"
     else:
-        encabezado = f"🛥️ Próximas lanchas cerca de vos · {r['rio']} (a {distancia_texto(r['distancia_m'])})"
-    lineas = [encabezado, f"📅 {cuando}", ""]
+        encabezado = f"Próximas lanchas cerca de vos · {r['rio']} · {cuando}"
+    lineas = [encabezado]
+    if dia['feriado']:
+        lineas.append(f"Feriado ({dia['feriado']}): horarios de domingo.")
+    lineas.append("")
 
     if not r['pasadas']:
-        lineas.append("No hay lanchas en las próximas horas según los horarios cargados.")
+        hacia = {'ida': ' hacia las islas', 'vuelta': ' hacia la terminal'}.get(r.get('sentido'), '')
+        lineas.append(f"No hay lanchas{hacia} en las próximas horas según los horarios cargados.")
     for p in r['pasadas']:
         if p['minutos'] == 0:
-            falta = 'ahora' if not p['estimada'] else 'pasando ahora'
+            falta = ' (ahora)' if not p['estimada'] else ' (pasando ahora)'
         else:
-            falta = f"en {p['minutos']} min" if p['minutos'] < 60 else None
-        hora = f"~{p['hora']:%H:%M} (±{p['margen_min']} min)" if p['estimada'] else f"{p['hora']:%H:%M}"
-        detalle = f" — {falta}" if falta else ""
-        lineas.append(f"• {hora}{detalle}: {p['empresa']} ({p['numero']}) {_sentido(p)}")
+            falta = f" (en {p['minutos']} min)" if p['minutos'] < 60 else ""
+        lineas.append(f"• {p['hora']:%H:%M}{falta} {p['empresa']} {_sentido(p)}")
         lejos = (f" · pasa a {distancia_texto(p['distancia_m'])}"
                  if not r['terminal'] and p['distancia_m'] > DISTANCIA_A_MOSTRAR_M else "")
-        lineas.append(f"   {' / '.join(p['destinos'])}{lejos}")
+        lineas.append(f"{' / '.join(p['destinos'])}{lejos}")
 
     lineas.append("")
-    if any(p['estimada'] for p in r['pasadas']):
-        lineas.append("Las horas con ~ son estimadas a partir de la salida o llegada en la terminal; "
-                      "la lancha puede adelantarse o atrasarse.")
     lineas.extend(r['avisos'])
     telefonos = {f"{l['nombre']}: {l['telefono']}" for p in r['pasadas']
                  for k, l in _cargar()['horarios']['lineas'].items() if k == p['linea'] and l.get('telefono')}
-    lineas.append("Confirmá con la empresa." + (f" {', '.join(sorted(telefonos))}." if telefonos else ""))
+    estimadas = "Las horas son estimadas. " if any(p['estimada'] for p in r['pasadas']) else ""
+    lineas.append(estimadas + "Confirmá con la empresa." + (f" {', '.join(sorted(telefonos))}." if telefonos else ""))
     return "\n".join(lineas)
 
 
