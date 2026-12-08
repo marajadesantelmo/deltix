@@ -197,7 +197,7 @@ class ContextManager:
                 or re.search(r'\b(tarifas?|precios?|pasajes?|boletos?|colectivas?|lanchas?)\b', user_input.lower())):
             context.append(texto_tarifas())
             context.append("INSTRUCCIÓN: cuando el usuario consulte por lanchas colectivas, mencionale que "
-                           "también tenés las tarifas (comando /tarifas). Si pregunta por precios, usá "
+                           "también tenés las tarifas (en /colectivas → «💲 Tarifas»). Si pregunta por precios, usá "
                            "SOLO la tabla de tarifas de arriba e indicá que es la actualización de "
                            "noviembre 2026.")
         if any(keyword in user_input.lower() for keyword in KEYWORDS["activities"]):

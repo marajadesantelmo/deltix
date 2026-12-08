@@ -106,10 +106,7 @@ def generate_main_menu():
     return ("- <b>/mareas </b>   <i> pronóstico de mareas INA &#9875</i>\n"
             "- <b>/hidrografia </b>   <i> mareas hidrografia</i>\n"
             "- <b>/windguru </b>   <i> pronóstico del clima de windgurú</i>\n"
-            "- <b>/colectivas </b>   <i> horarios lanchas colectivas &#128337</i>\n"
-            "- <b>/cerca </b>   <i> a qué hora pasa una lancha por tu muelle 📍</i>\n"
-            "- <b>/muelles </b>   <i> tus muelles guardados ⭐</i>\n"
-            "- <b>/tarifas </b>   <i> tarifas lanchas colectivas &#128178</i>\n"
+            "- <b>/colectivas </b>   <i> horarios, tarifas y a qué hora pasa por tu muelle &#128337</i>\n"
             "- <b>/agenda </b>   <i> agenda del río 🌿</i>\n"
             "- <b>/almaceneras </b>   <i> lanchas almaceneras &#128676</i>\n"
             "- <b>/memes </b>   <i> los memes más divertidos de la isla &#129315 </i>\n"
@@ -1072,7 +1069,7 @@ async def de_nada(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     return ConversationHandler.END
 
 
-TIP_TARIFAS = "💲 Para ver las tarifas de las lanchas colectivas escribí /tarifas"
+TIP_TARIFAS = "💲 Las tarifas de las lanchas colectivas están en /colectivas → «💲 Tarifas»"
 
 
 # ── Atajo a la última consulta de colectivas ─────────────────────────────────
@@ -1358,12 +1355,13 @@ def _teclado_lanchas(r, con_mapa, desde_muelle=False, ofrecer_guardar=False, ofr
 
 async def lanchas_pedir_ubicacion(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     '''
-    Entrada al cálculo por muelle (botón del menú, /cerca o pedido escrito):
-    primero pregunta para dónde va.
+    Entrada al cálculo por muelle escrita (/cerca, "hay lanchas cerca mío?") o el
+    botón del menú cuando llega como texto: pide la ubicación. Para dónde va se
+    pregunta después, cuando llega la ubicación (ver lanchas_cerca).
 
-    Los botones que piden la ubicación ("📍 Compartir mi ubicación", "📍 Actualizar
-    ubicación") llegan como texto en Telegram de computadora: ahí no se vuelve a
-    preguntar el sentido, se explica cómo mandar la ubicación.
+    En /colectivas el botón pide la ubicación de una (request_location): en el
+    celular no pasa por acá. En Telegram de computadora los botones de ubicación
+    llegan como texto: ahí se explica cómo mandarla.
     '''
     texto = (update.message.text or '').strip()
     if texto in (BOTON_COMPARTIR_UBICACION, BOTON_LANCHAS_ACTUALIZAR):
@@ -1372,16 +1370,15 @@ async def lanchas_pedir_ubicacion(update: Update, context: ContextTypes.DEFAULT_
     context.user_data.pop('lanchas_ubicacion', None)
     usuario = update.effective_user.id if update.effective_user else None
     intro = INTRO_CALCULAR + "\n\n" if _primera_vez_calcular(usuario) else ""
-    await update.message.reply_text(intro + PREGUNTA_SENTIDO, reply_markup=_teclado_sentido())
-    return ConversationHandler.END
+    return await _pedir_ubicacion(update, context, intro)
 
 
-async def _pedir_ubicacion(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+async def _pedir_ubicacion(update: Update, context: ContextTypes.DEFAULT_TYPE, intro="") -> int:
     guardados = (await asyncio.to_thread(muelles_db.listar, update.effective_user.id)
                  if update.effective_user else None) or []
     o_muelle = " o elegí uno de tus muelles 📌" if guardados else ""
     await update.message.reply_text(
-        f"📍 Tocá «{BOTON_COMPARTIR_UBICACION}» y aceptá compartirla{o_muelle}. La uso para esta "
+        intro + f"📍 Tocá «{BOTON_COMPARTIR_UBICACION}» y aceptá compartirla{o_muelle}. La uso para esta "
         f"respuesta y no la guardo, salvo que después me pidas guardarla en «{BOTON_MIS_MUELLES}».\n\n"
         "Si no estás en el muelle, o el botón no aparece (en Telegram de computadora, por "
         "ejemplo), mandá la ubicación con el clip 📎 → Ubicación y mové el alfiler hasta el muelle.",
@@ -1609,7 +1606,7 @@ async def guardar_muelle_nombre(update: Update, context: ContextTypes.DEFAULT_TY
     await update.message.reply_text(
         f"Listo ⭐ Guardé «{nombre}». La próxima vez tocá «{muelles_db.boton(nombre)}» en /colectivas "
         "y te calculo las lanchas para ese muelle, sin compartir la ubicación.\n\n"
-        f"Para verlos o borrarlos: «{BOTON_MIS_MUELLES}» o /muelles.",
+        f"Para verlos o borrarlos: «{BOTON_MIS_MUELLES}» en /colectivas.",
         reply_markup=ReplyKeyboardMarkup(_filas_muelles(guardados) + [["/colectivas", "/menu"]],
                                          one_time_keyboard=True))
     return ConversationHandler.END
@@ -1669,9 +1666,11 @@ async def colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     # Dos grupos, como en la web: arriba las tablas de cada empresa (salidas y
     # llegadas a la Fluvial de Tigre) y, en su propia fila al final, el cálculo para
     # el muelle. Telegram no deja darle color a un botón: lo separa el texto.
-    # El botón del muelle no pide la ubicación de una: primero se pregunta para dónde va
+    # El botón del muelle pide la ubicación de una; para dónde va se pregunta cuando
+    # llega (el sentido de una consulta anterior se olvida al entrar acá)
     context.user_data.pop('lanchas_sentido', None)
-    teclado = [["Jilguero", "Interisleña", "Lineas Delta"], ["💲 Tarifas"], [BOTON_LANCHAS_CERCA]]
+    teclado = [["Jilguero", "Interisleña", "Lineas Delta"], ["💲 Tarifas"],
+               [KeyboardButton(BOTON_LANCHAS_CERCA, request_location=True)]]
     # Los muelles guardados y "⭐ Mis muelles" aparecen solo si hay alguno
     guardados = (await asyncio.to_thread(muelles_db.listar, update.effective_user.id)
                  if update.effective_user else None) or []

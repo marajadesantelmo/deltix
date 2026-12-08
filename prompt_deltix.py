@@ -20,8 +20,9 @@ CREADORES = "Facu y Felipe"
 # Temas que el bot puede consultar; los dos canales cargan los mismos archivos de rag/
 TEMAS = "clima, mareas, hidrografia, windguru, colectivas, almaceneras, actividades, emergencias, escuelas"
 
-# Comandos de Telegram: los únicos que existen (ver main2.py)
-COMANDOS_TELEGRAM = ("/mareas, /windguru, /hidrografia, /colectivas, /cerca, /muelles, /tarifas, "
+# Comandos de Telegram que el bot ofrece (ver main2.py). /cerca, /muelles y /tarifas
+# siguen andando si alguien los escribe, pero no se ofrecen: están dentro de /colectivas.
+COMANDOS_TELEGRAM = ("/mareas, /windguru, /hidrografia, /colectivas, "
                      "/almaceneras, /agenda, /memes, /suscribirme, /desuscribirme")
 
 
@@ -83,6 +84,8 @@ def prompt_telegram():
         _comunes("/colectivas")
         + f"Los ÚNICOS comandos que existen son: {COMANDOS_TELEGRAM}. NUNCA inventes comandos nuevos "
         "ni digas que existen otros. "
+        "Las tarifas de las colectivas y el horario en que pasa una lancha por el muelle de la "
+        "persona están dentro de /colectivas. "
         "Si el usuario pide recibir envíos automáticos, un pronóstico diario o suscribirse a algo, "
         "indicale que use el comando /suscribirme y elija Mareas, Hidrografia o Windguru. "
         "Si no tenés el dato, decilo honestamente y sugerí las palabras clave o comandos: "

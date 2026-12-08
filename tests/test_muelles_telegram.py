@@ -148,15 +148,22 @@ class Handlers(unittest.TestCase):
     def elegir_sentido(self, boton=None):
         return self.enviar(df.lanchas_sentido, boton or df.BOTON_IDA)
 
-    def test_primero_pregunta_para_donde_va(self):
-        # Desde el menú: la pregunta, después el botón para compartir la ubicación
+    def test_el_boton_del_menu_pide_la_ubicacion_de_una(self):
+        _, resp = self.enviar(df.colectivas, "colectivas")
+        boton = next(b for fila in resp[-1][1].keyboard for b in fila if b.text == df.BOTON_LANCHAS_CERCA)
+        self.assertTrue(boton.request_location)
+
+    def test_ubicacion_y_despues_para_donde_va(self):
+        # /cerca (o el botón como texto, en la computadora): pide la ubicación, sin preguntar antes
         _, resp = self.enviar(df.lanchas_pedir_ubicacion, df.BOTON_LANCHAS_CERCA)
+        self.assertIn(df.BOTON_COMPARTIR_UBICACION, botones(resp[-1][1]))
+        self.assertNotIn(df.PREGUNTA_SENTIDO, resp[-1][0])
+        # Llega la ubicación: pregunta para dónde va
+        _, resp = self.enviar(df.lanchas_cerca, ubicacion=self.ubicacion())
         self.assertIn(df.PREGUNTA_SENTIDO, resp[-1][0])
         self.assertEqual(botones(resp[-1][1])[:2], [df.BOTON_IDA, df.BOTON_VUELTA])
+        # Calcula solo la vuelta y ofrece el otro sentido
         _, resp = self.elegir_sentido(df.BOTON_VUELTA)
-        self.assertIn(df.BOTON_COMPARTIR_UBICACION, botones(resp[-1][1]))
-        # Con la ubicación calcula solo la vuelta y ofrece el otro sentido
-        _, resp = self.enviar(df.lanchas_cerca, ubicacion=self.ubicacion())
         self.assertEqual(self.contexto.user_data['lanchas_resultado']['sentido'], 'vuelta')
         self.assertIn(df.BOTON_IDA, botones(resp[-1][1]))
         _, resp = self.elegir_sentido(df.BOTON_IDA)
@@ -167,7 +174,7 @@ class Handlers(unittest.TestCase):
         self.assertIn(df.PREGUNTA_SENTIDO, resp[-1][0])
         self.assertNotIn('lanchas_resultado', self.contexto.user_data)
         _, resp = self.elegir_sentido()
-        self.assertTrue(resp[-1][0].startswith("Próximas lanchas cerca de vos"))
+        self.assertTrue(resp[-1][0].startswith("Próximas lanchas de Tigre a las islas cerca de vos"))
 
     def test_boton_de_ubicacion_como_texto_no_vuelve_a_preguntar(self):
         # Telegram de computadora manda el botón como texto

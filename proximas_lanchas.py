@@ -302,7 +302,13 @@ def _avisos(dia, temps, lineas):
 
 # ── Texto para el bot ──────────────────────────────────────────────────────
 
-def _sentido(p):
+def _sentido(p, sentido_elegido=None, varias_terminales=False):
+    """Sentido de una pasada. Si la persona eligió el sentido, va en el encabezado y
+    acá queda solo la hora en la terminal (con la terminal si hay más de una)."""
+    if sentido_elegido:
+        terminal = f" {'de' if p['sentido'] == 'ida' else 'a'} {_corto(p['terminal'])}" if varias_terminales else ""
+        verbo = 'sale' if p['sentido'] == 'ida' else 'llega'
+        return f"({verbo}{terminal} {p['hora_terminal']:%H:%M})"
     if p['sentido'] == 'ida':
         return f"hacia las islas (sale de {_corto(p['terminal'])} {p['hora_terminal']:%H:%M})"
     return f"hacia {_corto(p['terminal'])} (llega {p['hora_terminal']:%H:%M})"
@@ -430,13 +436,21 @@ def texto_de_resultado(r, muelle=None):
                 f"{distancia_texto(r['radio_m'])} de tu ubicación.\n"
                 "Si estás en una isla, probá desde el muelle o mirá los horarios completos de cada línea.")
 
+    # Con un sentido elegido, la dirección va una sola vez, en el encabezado
+    sentido = r.get('sentido')
+    terminales_usadas = sorted({_corto(p['terminal']) for p in r['pasadas']}) or ['Tigre']
+    varias = len(terminales_usadas) > 1
+    lugar = ' y '.join(terminales_usadas)
+    direccion = {'ida': f" de {lugar} a las islas", 'vuelta': f" hacia {lugar}"}.get(sentido, "")
     if r['terminal']:
         nombre = _cargar()['horarios']['terminales'][r['terminal']]['nombre']
-        encabezado = f"Próximas lanchas en {nombre} · {cuando}"
+        que = {'ida': "Próximas salidas hacia las islas",
+               'vuelta': f"Próximas lanchas{direccion}"}.get(sentido, "Próximas lanchas")
+        encabezado = f"{que} en {nombre} · {cuando}"
     elif muelle:
-        encabezado = f"Próximas lanchas por tu muelle «{muelle}» · {r['rio']} · {cuando}"
+        encabezado = f"Próximas lanchas{direccion} por tu muelle «{muelle}» · {r['rio']} · {cuando}"
     else:
-        encabezado = f"Próximas lanchas cerca de vos · {r['rio']} · {cuando}"
+        encabezado = f"Próximas lanchas{direccion} cerca de vos · {r['rio']} · {cuando}"
     lineas = [encabezado]
     if dia['feriado']:
         lineas.append(f"Feriado ({dia['feriado']}): horarios de domingo.")
@@ -450,7 +464,11 @@ def texto_de_resultado(r, muelle=None):
             falta = ' (ahora)' if not p['estimada'] else ' (pasando ahora)'
         else:
             falta = f" (en {p['minutos']} min)" if p['minutos'] < 60 else ""
-        lineas.append(f"• {p['hora']:%H:%M}{falta} {p['empresa']} {_sentido(p)}")
+        if sentido and not p['estimada']:
+            detalle = ""            # en su terminal, la hora ya es la de salida o llegada
+        else:
+            detalle = " " + _sentido(p, sentido, varias)
+        lineas.append(f"• {p['hora']:%H:%M}{falta} {p['empresa']}{detalle}")
         lejos = (f" · pasa a {distancia_texto(p['distancia_m'])}"
                  if not r['terminal'] and p['distancia_m'] > DISTANCIA_A_MOSTRAR_M else "")
         lineas.append(f"{' / '.join(p['destinos'])}{lejos}")
