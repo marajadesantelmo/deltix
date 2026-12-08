@@ -139,6 +139,8 @@ class Handlers(unittest.TestCase):
     def enviar(self, handler, texto=None, ubicacion=None):
         msg = Mensaje(texto, ubicacion)
         update = types.SimpleNamespace(message=msg, effective_user=types.SimpleNamespace(id=self.USUARIO))
+        # En el bot lo pone wrap_handler_with_tracking (main2.py): responde y guarda en MySQL
+        self.contexto.tracked_reply = msg.reply_text
         estado = asyncio.run(handler(update, self.contexto))
         return estado, msg.respuestas
 
