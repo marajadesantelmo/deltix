@@ -33,6 +33,7 @@ import unicodedata
 from datetime import date, datetime, timedelta
 
 from hora_local import ARGENTINA, ahora
+import interislena_museo
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 ARCHIVO_HORARIOS = os.path.join(BASE, 'colectivas', 'horarios_lanchas.json')
@@ -48,6 +49,13 @@ RADIO_M = 600              # distancia máxima entre el usuario y el recorrido (
 RADIO_TERMINAL_M = 400     # a esta distancia de la terminal se muestran las salidas
 DISTANCIA_A_MOSTRAR_M = 300  # si la lancha pasa más lejos que esto, la respuesta dice a cuánto
 TOLERANCIA_DURACION = 1.15  # un punto más lejos que la duración del viaje no está en el recorrido
+
+# Muelle del Museo Sarmiento. Ahí Interisleña tiene un cartel con los horarios
+# reales de paso (ver interislena_museo.py): a menos de RADIO_MUSEO_M se usan esos
+# en vez de estimarlos desde Tigre. La estimación daba la vuelta 6 a 16 minutos
+# más tarde que el cartel, y sumaba lanchas que el cartel no tiene.
+MUSEO_SARMIENTO = (-34.3830, -58.5768)
+RADIO_MUSEO_M = 300
 
 DIAS = ['lu', 'ma', 'mi', 'ju', 'vi', 'sa', 'do']
 NOMBRE_DIA = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
@@ -229,6 +237,7 @@ def proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M, horizo
     en_terminal = next((t for t, v in terminales.items()
                         if _metros(lat, lon, v['lat'], v['lon']) <= RADIO_TERMINAL_M), None)
     cercanos = _recorridos_cercanos(lat, lon, radio_m)
+    en_museo = _metros(lat, lon, *MUSEO_SARMIENTO) <= RADIO_MUSEO_M
     dia = tipo_de_dia(momento.date())
     resultado = {'momento': momento, 'radio_m': radio_m, 'sentido': sentido, 'dia': dia, 'temporadas': temporadas(momento.date()),
                  'terminal': en_terminal, 'rio': None, 'distancia_m': None, 'pasadas': [], 'avisos': []}
@@ -246,6 +255,8 @@ def proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M, horizo
         for s in d['horarios']['servicios']:
             if not _corre(s, codigo, temps) or (sentido and s['sentido'] != sentido):
                 continue
+            if en_museo and s['linea'] == 'interislena':
+                continue            # en el Museo manda el cartel (ver _pasadas_museo)
             linea = d['horarios']['lineas'][s['linea']]
             cerca = cercanos.get(_clave(linea['terminal'], s))
             if not cerca:
@@ -284,9 +295,59 @@ def proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M, horizo
                     p['recorridos'].append(_clave(linea['terminal'], s))
                 lineas_usadas.add(s['linea'])
 
+    if en_museo:
+        for p in _pasadas_museo(momento, horizonte_horas, sentido, cercanos):
+            pasadas[('museo', p['sentido'], p['hora'])] = p
+
     resultado['pasadas'] = sorted(pasadas.values(), key=lambda p: p['hora'])[:cantidad]
     resultado['avisos'] = _avisos(dia, resultado['temporadas'], {p['linea'] for p in resultado['pasadas']})
+    if any(p.get('cartel_museo') for p in resultado['pasadas']):
+        resultado['avisos'] = [a for a in resultado['avisos'] if 'Interisleña' not in a]
+        resultado['avisos'].insert(0, 'Interisleña: horarios del cartel del muelle del Museo Sarmiento.')
     return resultado
+
+
+def _pasadas_museo(momento, horizonte_horas, sentido, cercanos):
+    """Pasadas de Interisleña por el muelle del Museo según su cartel.
+
+    Vuelta: la columna "A TIGRE" son las horas de paso por el Museo, iguales todos
+    los días, así que no son estimadas. Ida: las salidas de Tigre de la columna
+    "DE TIGRE" (recortadas el fin de semana) más el viaje de unos 30 minutos.
+    """
+    d = _cargar()['horarios']
+    linea = d['lineas']['interislena']
+    terminal = d['terminales'][linea['terminal']]['nombre']
+    # Para el mapa: los recorridos de Interisleña que pasan por acá
+    claves = [k for k in cercanos if any(k == _clave(linea['terminal'], s) for s in d['servicios']
+                                         if s['linea'] == 'interislena')]
+    distancia = round(min((cercanos[k][0] for k in claves), default=0))
+    viaje = interislena_museo.VIAJE_MINUTOS
+    salida = []
+    for dias_despues in (0, 1):
+        fecha = momento.date() + timedelta(days=dias_despues)
+        tipo = tipo_de_dia(fecha)['codigo']
+        dia = 'sabado' if tipo == 'sa' else 'domingo' if tipo == 'do' else 'semana'
+        if sentido in (None, 'ida'):
+            for h in interislena_museo.de_tigre(dia):
+                sale = _hora(fecha, h)
+                salida.append(('ida', sale + timedelta(minutes=viaje), sale, True))
+        if sentido in (None, 'vuelta'):
+            for h in interislena_museo.A_TIGRE:
+                paso = _hora(fecha, h)
+                salida.append(('vuelta', paso, paso + timedelta(minutes=viaje), False))
+    pasadas = []
+    for sentido_p, paso, hora_terminal, estimada in salida:
+        margen = 5 if estimada else 0
+        if paso + timedelta(minutes=margen) < momento or paso > momento + timedelta(hours=horizonte_horas):
+            continue
+        pasadas.append({
+            'hora': paso, 'margen_min': margen, 'estimada': estimada,
+            'minutos': max(0, round((paso - momento).total_seconds() / 60)),
+            'linea': 'interislena', 'empresa': linea['nombre'], 'numero': linea['numero'],
+            'sentido': sentido_p, 'hora_terminal': hora_terminal, 'terminal': terminal,
+            'destinos': ['Cartel del Museo Sarmiento (pasan todos los recorridos)'],
+            'distancia_m': distancia, 'recorridos': claves, 'cartel_museo': True})
+    return pasadas
 
 
 def _avisos(dia, temps, lineas):

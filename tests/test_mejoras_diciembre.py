@@ -59,6 +59,40 @@ class AmpliarSolo(unittest.TestCase):
         self.assertIn("ampliado desde 200 m", resumen_para_registro(amp))
 
 
+class CartelDelMuseo(unittest.TestCase):
+    """En el muelle del Museo, Interisleña sale del cartel y no de la estimación."""
+
+    def interislena(self, r):
+        return [p for p in r['pasadas'] if p['linea'] == 'interislena']
+
+    def test_vuelta_son_las_horas_del_cartel(self):
+        from interislena_museo import A_TIGRE
+        r = proximas_lanchas(*MUSEO, radio_m=200, sentido='vuelta', cantidad=30,
+                             momento=datetime(2026, 12, 1, 5, 0), horizonte_horas=16)
+        horas = [f"{p['hora'].hour}:{p['hora']:%M}" for p in self.interislena(r)]
+        self.assertEqual(horas, A_TIGRE)
+        self.assertFalse(any(p['estimada'] for p in self.interislena(r)))
+        self.assertIn('cartel del muelle del Museo', r['avisos'][0])
+
+    def test_ida_salida_mas_30_y_recorte_del_domingo(self):
+        domingo = datetime(2026, 12, 6, 18, 0)
+        r = proximas_lanchas(*MUSEO, radio_m=200, sentido='ida', cantidad=30, momento=domingo,
+                             horizonte_horas=4)
+        salidas = [f"{p['hora_terminal']:%H:%M}" for p in self.interislena(r)]
+        self.assertEqual(salidas, ["17:30", "18:30", "19:00"])     # la última del domingo es 19:00
+        p = self.interislena(r)[0]
+        self.assertEqual((p['hora'] - p['hora_terminal']).seconds // 60, 30)
+
+    def test_lejos_del_museo_sigue_la_estimacion(self):
+        lejos = (-34.3913, -58.5783)     # Río Sarmiento, más cerca de Tigre
+        r = proximas_lanchas(*lejos, radio_m=600, momento=datetime(2026, 12, 1, 9, 0))
+        self.assertFalse(any(p.get('cartel_museo') for p in r['pasadas']))
+
+    def test_el_mapa_tiene_recorridos(self):
+        r = proximas_lanchas(*MUSEO, radio_m=200, momento=datetime(2026, 12, 1, 9, 0))
+        self.assertTrue(all(p['recorridos'] for p in self.interislena(r)))
+
+
 class VueltaInterislena(unittest.TestCase):
     def test_texto_con_todos_los_recorridos(self):
         t = texto_vuelta_interislena()
