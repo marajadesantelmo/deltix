@@ -57,6 +57,14 @@ TOLERANCIA_DURACION = 1.15  # un punto más lejos que la duración del viaje no 
 MUSEO_SARMIENTO = (-34.3830, -58.5768)
 RADIO_MUSEO_M = 300
 
+
+def _rige_cartel_museo(codigo_dia):
+    """El cartel dice "DÍAS DE SEMANA": se usa de lunes a viernes. Sábados, domingos
+    y feriados (código 'do') siguen con la estimación, que usa los horarios de fin de
+    semana: con el cartel el domingo aparecían lanchas a las 5:50 y 6:50 cuando la
+    primera llega a Tigre 7:30, y el sábado salía la mitad de las lanchas."""
+    return codigo_dia not in ('sa', 'do')
+
 DIAS = ['lu', 'ma', 'mi', 'ju', 'vi', 'sa', 'do']
 NOMBRE_DIA = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
 ATAJOS_DIAS = {'lv': DIAS[:5], 'sd': ['sa', 'do'], 'sa': ['sa'], 'do': ['do'], 'todos': DIAS}
@@ -255,7 +263,7 @@ def proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M, horizo
         for s in d['horarios']['servicios']:
             if not _corre(s, codigo, temps) or (sentido and s['sentido'] != sentido):
                 continue
-            if en_museo and s['linea'] == 'interislena':
+            if en_museo and s['linea'] == 'interislena' and _rige_cartel_museo(codigo):
                 continue            # en el Museo manda el cartel (ver _pasadas_museo)
             linea = d['horarios']['lineas'][s['linea']]
             cerca = cercanos.get(_clave(linea['terminal'], s))
@@ -325,10 +333,10 @@ def _pasadas_museo(momento, horizonte_horas, sentido, cercanos):
     salida = []
     for dias_despues in (0, 1):
         fecha = momento.date() + timedelta(days=dias_despues)
-        tipo = tipo_de_dia(fecha)['codigo']
-        dia = 'sabado' if tipo == 'sa' else 'domingo' if tipo == 'do' else 'semana'
+        if not _rige_cartel_museo(tipo_de_dia(fecha)['codigo']):
+            continue
         if sentido in (None, 'ida'):
-            for h in interislena_museo.de_tigre(dia):
+            for h in interislena_museo.de_tigre('semana'):
                 sale = _hora(fecha, h)
                 salida.append(('ida', sale + timedelta(minutes=viaje), sale, True))
         if sentido in (None, 'vuelta'):

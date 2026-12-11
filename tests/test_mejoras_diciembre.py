@@ -74,14 +74,27 @@ class CartelDelMuseo(unittest.TestCase):
         self.assertFalse(any(p['estimada'] for p in self.interislena(r)))
         self.assertIn('cartel del muelle del Museo', r['avisos'][0])
 
-    def test_ida_salida_mas_30_y_recorte_del_domingo(self):
-        domingo = datetime(2026, 12, 6, 18, 0)
-        r = proximas_lanchas(*MUSEO, radio_m=200, sentido='ida', cantidad=30, momento=domingo,
+    def test_ida_salida_mas_30(self):
+        martes = datetime(2026, 12, 1, 18, 0)
+        r = proximas_lanchas(*MUSEO, radio_m=200, sentido='ida', cantidad=30, momento=martes,
                              horizonte_horas=4)
         salidas = [f"{p['hora_terminal']:%H:%M}" for p in self.interislena(r)]
-        self.assertEqual(salidas, ["17:30", "18:30", "19:00"])     # la última del domingo es 19:00
+        self.assertEqual(salidas, ["17:30", "18:30", "19:00", "20:00", "21:00"])
         p = self.interislena(r)[0]
         self.assertEqual((p['hora'] - p['hora_terminal']).seconds // 60, 30)
+
+    def test_fin_de_semana_y_feriado_siguen_con_la_estimacion(self):
+        # El cartel dice "DÍAS DE SEMANA": el domingo la primera lancha a Tigre no es 5:50
+        for momento in (datetime(2026, 12, 5, 4, 0), datetime(2026, 12, 6, 4, 0),
+                        datetime(2026, 12, 8, 4, 0)):       # sábado, domingo, feriado 8/12
+            r = proximas_lanchas(*MUSEO, radio_m=200, sentido='vuelta', cantidad=40, momento=momento,
+                                 horizonte_horas=18)
+            del_dia = [p for p in self.interislena(r) if p['hora'].day == momento.day]
+            self.assertTrue(del_dia, momento)
+            self.assertFalse(any(p.get('cartel_museo') for p in del_dia), momento)
+        domingo = proximas_lanchas(*MUSEO, radio_m=200, sentido='vuelta', momento=datetime(2026, 12, 6, 4, 0))
+        self.assertGreaterEqual(self.interislena(domingo)[0]['hora'].hour, 6)
+        self.assertNotEqual(f"{self.interislena(domingo)[0]['hora']:%H:%M}", "05:50")
 
     def test_lejos_del_museo_sigue_la_estimacion(self):
         lejos = (-34.3913, -58.5783)     # Río Sarmiento, más cerca de Tigre
