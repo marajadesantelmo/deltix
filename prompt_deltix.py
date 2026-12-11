@@ -22,8 +22,9 @@ TEMAS = "clima, mareas, hidrografia, windguru, colectivas, almaceneras, activida
 
 # Comandos de Telegram que el bot ofrece (ver main2.py). /cerca, /muelles y /tarifas
 # siguen andando si alguien los escribe, pero no se ofrecen: están dentro de /colectivas.
+# /charlar e /informacion tampoco se ofrecen: lo que contaban está en rag/deltix.txt.
 COMANDOS_TELEGRAM = ("/mareas, /windguru, /hidrografia, /colectivas, "
-                     "/almaceneras, /agenda, /memes, /suscribirme, /desuscribirme")
+                     "/almaceneras, /agenda, /memes, /suscribirme, /desuscribirme, /colaborar")
 
 
 def _comunes(donde_ver_horarios):

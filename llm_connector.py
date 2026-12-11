@@ -82,6 +82,18 @@ KEYWORDS = {
     "escuelas":    ['escuela', 'escuelas', 'colegio', 'colegios', 'primaria', 'secundaria',
                     'jardin de infantes', 'jardín de infantes', 'jardin infantes', 'educacion',
                     'educación', 'sobral', 'cens', 'tecnica isla', 'técnica isla'],
+    # Lo que contaban /charlar e /informacion (quién es Deltix, qué envíos hace, quién
+    # lo hizo, cómo colaborar), que salieron del menú. Substring como el resto: nada
+    # tipo 'bot' ('bote') ni 'te creo' ('no te creo').
+    "deltix":      ['deltix', 'quien sos', 'quién sos', 'que sos', 'qué sos', 'sobre vos',
+                    'quien te', 'quién te', 'te creó', 'te hizo', 'te hicieron',
+                    'te programó', 'te programo', 'creador', 'desarrollador', 'desarrolladora',
+                    'que podes hacer', 'qué podés hacer', 'que podés hacer', 'qué podes hacer',
+                    'que sabes hacer', 'qué sabés hacer', 'para que servis', 'para qué servís',
+                    'como funcionas', 'cómo funcionás', 'comandos',
+                    'suscrib', 'subscrib', 'suscrip', 'envios', 'envíos', 'desuscrib',
+                    'colaborar', 'aportar', 'aporte', 'donar', 'donacion', 'donación',
+                    'cafecito', 'sugerencia', 'instagram', 'voy y vuelvo', 'voy-y-vuelvo'],
 }
 
 # Señales de que el mensaje pregunta por horarios de lanchas, aunque no nombre la línea.
@@ -206,6 +218,8 @@ class ContextManager:
                            "noviembre 2026.")
         if any(keyword in user_input.lower() for keyword in KEYWORDS["activities"]):
             context.append(self.load_file("actividades.txt"))
+        if any(keyword in user_input.lower() for keyword in KEYWORDS["deltix"]):
+            context.append(self.load_file("deltix.txt"))
 
         return "\n\n".join(context) if context else "No hay contexto disponible."
 

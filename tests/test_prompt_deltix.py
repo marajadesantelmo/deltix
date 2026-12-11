@@ -1,4 +1,5 @@
 """System prompt común de la web y Telegram (prompt_deltix.py)."""
+import ast
 import os
 import re
 import sys
@@ -36,6 +37,26 @@ class PromptComun(unittest.TestCase):
             atendidos.update(re.findall(r"['\"]([^'\"]+)['\"]", nombres))
         del_prompt = set(re.findall(r"/(\w+)", p.COMANDOS_TELEGRAM))
         self.assertTrue(del_prompt <= atendidos, del_prompt - atendidos)
+
+    def test_menu_principal_ofrece_lo_mismo_que_el_prompt(self):
+        """El menú de Telegram y el prompt tienen que ofrecer los mismos comandos: si el
+        menú muestra uno que el prompt no conoce, el LLM dice que no existe."""
+        with open(os.path.join(RAIZ, 'deltix_funciones.py'), encoding='utf-8') as f:
+            arbol = ast.parse(f.read())
+        fn = next(n for n in arbol.body
+                  if isinstance(n, ast.FunctionDef) and n.name == 'generate_main_menu')
+        retorno = next(n for n in ast.walk(fn) if isinstance(n, ast.Return))
+        menu = ast.literal_eval(retorno.value)
+        self.assertEqual(set(re.findall(r"(?<!<)/(\w+)", menu)),   # no los </b> </i>
+                         set(re.findall(r"/(\w+)", p.COMANDOS_TELEGRAM)))
+
+    def test_rag_deltix_nombra_solo_los_comandos_ofrecidos(self):
+        """rag/deltix.txt reemplaza lo que contaban /charlar e /informacion: tiene que
+        listar todos los comandos que se ofrecen y ninguno que el prompt no permita."""
+        with open(os.path.join(RAIZ, 'rag', 'deltix.txt'), encoding='utf-8') as f:
+            rag = f.read()
+        en_rag = set(re.findall(r"(?<![\w./])/(\w+)", rag))   # no las URLs
+        self.assertEqual(en_rag, set(re.findall(r"/(\w+)", p.COMANDOS_TELEGRAM)))
 
 
 if __name__ == '__main__':

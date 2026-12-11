@@ -104,19 +104,21 @@ def generate_main_menu():
     '''
     Genera el menu principal
     Ese menu se ejecuta desde las funciones /start, /start2 y /menu
+
+    /charlar e /informacion siguen andando pero no se ofrecen: lo que contaban
+    (quién es Deltix, qué envíos hace, quién lo hizo) lo responde la IA con
+    rag/deltix.txt.
     '''
-    return ("- <b>/mareas </b>   <i> pronóstico de mareas INA &#9875</i>\n"
+    return ("- <b>/mareas </b>   <i> pronóstico de mareas INA ⚓</i>\n"
             "- <b>/hidrografia </b>   <i> mareas hidrografia</i>\n"
-            "- <b>/windguru </b>   <i> pronóstico del clima de windgurú</i>\n"
-            "- <b>/colectivas </b>   <i> horarios, tarifas y a qué hora pasa por tu muelle &#128337</i>\n"
+            "- <b>/windguru </b>   <i> clima y vientos por windgurú</i>\n"
+            "- <b>/colectivas </b>   <i> info de lanchas colectivas 🕑</i>\n"
             "- <b>/agenda </b>   <i> agenda del río 🌿</i>\n"
-            "- <b>/almaceneras </b>   <i> lanchas almaceneras &#128676</i>\n"
-            "- <b>/memes </b>   <i> los memes más divertidos de la isla &#129315 </i>\n"
-            "- <b>/suscribirme </b>   <i> suscribirte a mis envíos &#x1F989</i>\n"
-            "- <b>/charlar</b>   <i> charlar conmigo y suscribirte a mis envíos </i>\n"
-            "- <b>/informacion </b>   <i> saber más sobre Deltix &#128057</i>\n"
-            "- <b>/colaborar </b>   <i> hacer sugerencias o aportar</i>\n"
-            "- <b>/desuscribirme </b>   <i> darte de baja de mis envíos &#x1F989</i>\n")
+            "- <b>/almaceneras </b>   <i> lanchas almaceneras 🚤</i>\n"
+            "- <b>/memes </b>   <i> los memes más divertidos de la isla 🤣</i>\n"
+            "- <b>/suscribirme </b>   <i> suscribirte a mis envíos 🦉</i>\n"
+            "- <b>/desuscribirme </b>   <i> darte de baja de mis envíos 🦉</i>\n"
+            "- <b>/colaborar </b>   <i> hacer sugerencias o aportar</i>\n")
 
 main_menu_keyboard = ReplyKeyboardMarkup([["/windguru", "/mareas", "/hidrografia"],
                                           ["/colectivas", "/almaceneras", "/memes"],
@@ -871,8 +873,7 @@ async def answer_meme_fallback(update: Update, context: ContextTypes.DEFAULT_TYP
         '''Salida amigable del flujo de memes para cualquier respuesta no afirmativa.'''
         await context.tracked_reply(
             "Ok! 🦦 Si necesitás algo del Delta, preguntame cuando quieras.",
-            reply_markup=ReplyKeyboardMarkup([["/charlar", "/mareas", "/memes"],
-                                              ["/informacion", "/colaborar", "/desuscribirme"]]))
+            reply_markup=main_menu_keyboard)
         return ConversationHandler.END
 
 async def desuscribirme(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
