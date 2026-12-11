@@ -127,6 +127,8 @@ class Telegram(unittest.TestCase):
                          "Interisleña vuelta")
         self.assertIsNone(df.parsear_colectiva("interisleña desde tigre"))
         self.assertEqual(df.parsear_colectiva("interisleña museo"), "Museo Sarmiento")
+        self.assertEqual(df.parsear_colectiva("interisleña museo vuelta"), "Museo Sarmiento")
+        self.assertEqual(df.parsear_colectiva("vuelta del museo sarmiento"), "Museo Sarmiento")
 
     def test_menu_interislena_ofrece_vuelta_y_calcular(self):
         resp = self.enviar(df.Interislena, "interisleña")

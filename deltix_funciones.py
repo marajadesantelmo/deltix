@@ -1146,10 +1146,16 @@ def parsear_colectiva(texto):
         return ETIQUETAS_COLECTIVAS[t]
     palabras = t.split()
 
+    # El Museo primero: su cartel trae ida y vuelta, así que "interisleña museo
+    # vuelta" es el Museo. "Sarmiento" solo va después de la vuelta porque también es
+    # el río: "interisleña hacia continente por el sarmiento" pide la vuelta.
+    if 'museo' in palabras:
+        return 'Museo Sarmiento'
+
     if 'interislena' in palabras and (set(palabras) & PALABRAS_VUELTA):
         return 'Interisleña vuelta'
 
-    if 'museo' in palabras or 'sarmiento' in palabras:
+    if 'sarmiento' in palabras:
         return 'Museo Sarmiento'
 
     if 'jilguero' in palabras:
