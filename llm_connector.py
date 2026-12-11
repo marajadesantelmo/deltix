@@ -152,8 +152,12 @@ class ContextManager:
             print(f"Error loading tides data: {e}")
             return "No se pudo cargar la información de mareas en este momento."
 
-    def generate_context(self, user_input):
-        """Generate context based on user input."""
+    def generate_context(self, user_input, colectivas=False):
+        """Generate context based on user input.
+
+        colectivas=True carga los horarios de las tres lineas aunque el mensaje no
+        nombre ninguna (preguntas de seguimiento a una respuesta de lanchas).
+        """
         context = []
 
         # Add weather data if applicable
@@ -189,7 +193,7 @@ class ContextManager:
             context.append(self.load_file("lineasdelta.txt")); _colectivas_cargadas = True
         # Si pregunta por horarios pero no nombró ninguna línea, cargar las tres:
         # sin datos el LLM los inventa (pasó con "la colectiva de toro y torito").
-        if not _colectivas_cargadas and HORARIOS_RE.search(user_input):
+        if not _colectivas_cargadas and (colectivas or HORARIOS_RE.search(user_input)):
             for _archivo in ("jilguero.txt", "interislena.txt", "lineasdelta.txt"):
                 context.append(self.load_file(_archivo))
         # Tarifas: siempre que se hable de colectivas (se ofrecen) o se pregunte por precios.
@@ -356,16 +360,26 @@ def get_or_create_conversation(phone_number=None):
         print(f"Error getting or creating conversation: {err}")
         return None
         
-def get_llm_response(user_input, phone_number=None):
-    """Main function to get a response from the LLM."""
-    try:               
+# Lo que contesta get_llm_response cuando falla. main2.py lo compara para
+# registrar la interaccion como "llm_error" y no como una respuesta normal.
+LLM_MENSAJE_ERROR = "Lo siento, tuve un problema técnico. Por favor, intentá nuevamente en unos momentos."
+
+
+def get_llm_response(user_input, phone_number=None, extra_context=None):
+    """Main function to get a response from the LLM.
+
+    extra_context: texto que va antes del contexto de siempre (por ejemplo, la
+    ultima respuesta de lanchas que le dio el bot). Si viene, tambien se cargan
+    los horarios de colectivas.
+    """
+    try:
         context_manager = ContextManager()
         llm_client = LLMClient(openai_client)
-        context = context_manager.generate_context(user_input)
+        context = context_manager.generate_context(user_input, colectivas=bool(extra_context))
+        if extra_context:
+            context = extra_context + "\n\n" + context
         response = llm_client.get_response(user_input, context, phone_number)
         return response
     except Exception as e:
         print(f"Error in get_llm_response: {e}")
-        # Return a fallback message and the conversation ID if we have one
-        fallback_msg = "Lo siento, tuve un problema técnico. Por favor, intentá nuevamente en unos momentos."
-        return fallback_msg or create_conversation()
+        return LLM_MENSAJE_ERROR

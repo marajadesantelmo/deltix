@@ -13,7 +13,7 @@ from hora_local import ahora
 import estado_marea
 from tokens import telegram_token
 from deltix_funciones import *
-from llm_connector import get_llm_response, create_conversation, get_db_connection
+from llm_connector import get_llm_response, create_conversation, get_db_connection, LLM_MENSAJE_ERROR
 import mysql.connector
 from mysql.connector import Error
 
@@ -189,6 +189,27 @@ async def tracked_reply(update, text, *args, **kwargs):
         await track_bot_response(update.effective_user.id, text)
     except Exception as e:
         print(f"Failed to track bot response: {e}")
+
+async def tracked_send(context, chat_id, text, *args, **kwargs):
+    """context.bot.send_message que ademas guarda el texto en chat_history."""
+    msg = await context.bot.send_message(chat_id, text, *args, **kwargs)
+    try:
+        await track_bot_response(chat_id, text)
+    except Exception as e:
+        print(f"Failed to track bot response: {e}")
+    return msg
+
+
+async def tracked_photo(context, chat_id, photo, *args, **kwargs):
+    """context.bot.send_photo que deja constancia en chat_history ("[imagen] <caption>")."""
+    msg = await context.bot.send_photo(chat_id, photo, *args, **kwargs)
+    try:
+        caption = kwargs.get('caption') or ''
+        await track_bot_response(chat_id, ("[imagen] " + caption).strip())
+    except Exception as e:
+        print(f"Failed to track bot response: {e}")
+    return msg
+
 
 # Update the llm_fallback handler to use tracked_reply
 COMANDOS_MSG = (
@@ -467,11 +488,19 @@ async def llm_fallback(update, context):
         send_thinking_message_after_delay(update, context, 3)
     )
 
+    # Pregunta de seguimiento a una respuesta de lanchas ("no hay una a las 6 am?"):
+    # el LLM no sabia que le acababan de mostrar y contestaba "no tengo informacion
+    # sobre horarios de lanchas". Se le pasa la ultima respuesta y los horarios.
+    extra = contexto_seguimiento_lanchas(context, user_input)
+
     try:
-        llm_response = await asyncio.to_thread(get_llm_response, user_input, user_id)
+        llm_response = await asyncio.to_thread(get_llm_response, user_input, user_id, extra)
         thinking_message_task.cancel()
         await tracked_reply(update, llm_response)
-        log_tg_interaction(user_id, user_input, "llm", llm_response)
+        # get_llm_response no levanta la excepcion: devuelve este mensaje. Antes quedaba
+        # registrado como "llm" y los errores no se veian en el dashboard.
+        tipo = "llm_error" if llm_response == LLM_MENSAJE_ERROR else "llm"
+        log_tg_interaction(user_id, user_input, tipo, llm_response)
     except Exception as e:
         print(f"Error in LLM fallback: {e}")
         err_msg = "Lo siento, ocurrió un error al procesar tu consulta. Por favor, intentá más tarde."
@@ -507,6 +536,9 @@ async def send_thinking_message_after_delay(update, context, delay_seconds):
         pass
 
 # Define the wrap_handler_with_tracking function (keep only one version)
+SE_REGISTRAN_SOLOS = {"unknown_command"}
+
+
 def wrap_handler_with_tracking(handler):
     """Wrap a handler with message tracking (MySQL) and CSV logging."""
     if isinstance(handler, (CommandHandler, MessageHandler)):
@@ -530,15 +562,38 @@ def wrap_handler_with_tracking(handler):
                 except Exception as e:
                     print(f"Failed to store user message: {e}")
 
-            # Add tracked_reply to context for handlers to use
-            context.tracked_reply = lambda text, *args, **kwargs: tracked_reply(update, text, *args, **kwargs)
+            # Add tracked_reply to context for handlers to use. Lo que se manda queda
+            # en context.respuestas para el log del CSV (antes decia solo "[colectivas]")
+            context.respuestas = []
+            context.registro = None
+
+            async def _reply(text, *args, **kwargs):
+                context.respuestas.append(str(text))
+                return await tracked_reply(update, text, *args, **kwargs)
+
+            async def _send(chat_id, text, *args, **kwargs):
+                context.respuestas.append(str(text))
+                return await tracked_send(context, chat_id, text, *args, **kwargs)
+
+            async def _photo(chat_id, photo, *args, **kwargs):
+                context.respuestas.append("[imagen]")
+                return await tracked_photo(context, chat_id, photo, *args, **kwargs)
+
+            context.tracked_reply = _reply
+            context.tracked_send = _send
+            context.tracked_photo = _photo
 
             # Call original handler
             result = await original_callback(update, context)
 
-            # CSV log (skip llm_fallback — it logs itself with the actual reply)
-            if rtype != "llm":
-                log_tg_interaction(user_id, user_msg, rtype, f"[{rtype}]")
+            # CSV log. llm_fallback y unknown_command se registran solos con la respuesta
+            # real. Si el handler dejo un resumen en context.registro (lanchas cerca), va
+            # ese; si no, el comienzo de lo que se mando; y si no se mando nada, [rtype].
+            if rtype != "llm" and original_callback.__name__ not in SE_REGISTRAN_SOLOS:
+                registro = getattr(context, "registro", None)
+                if not registro and context.respuestas:
+                    registro = " | ".join(context.respuestas)
+                log_tg_interaction(user_id, user_msg, rtype, registro or f"[{rtype}]")
 
             return result
 
@@ -753,9 +808,13 @@ if __name__ == '__main__':
             ANSWER_suscribirme: [MessageHandler(filters.Regex(r'(?i)^(mareas|hidrograf[ií]a|windgur[uú])$'), answer_suscribirme)],
             ANSWER_agenda: [MessageHandler(filters.TEXT & ~filters.COMMAND, answer_agenda)],
             ANSWER_nombre_muelle: [MessageHandler(filters.TEXT & ~filters.COMMAND, guardar_muelle_nombre)],
-            ConversationHandler.TIMEOUT: [MessageHandler(filters.TEXT & ~filters.COMMAND, timeout_handler),
-                                          CommandHandler('start', timeout_handler),
-                                          CommandHandler('menu', timeout_handler)],
+            # Sin estado ConversationHandler.TIMEOUT a proposito: PTB corre esos handlers
+            # 10 minutos despues con el ULTIMO update del usuario, asi que el bot le
+            # mandaba "La conversacion expiro por inactividad" a alguien que no estaba
+            # escribiendo (a un usuario le llego 3 veces despues de un "hola") y el
+            # mensaje viejo se volvia a registrar como "other". Al vencer, la
+            # conversacion termina en silencio y el proximo mensaje entra por los
+            # entry_points como uno nuevo.
         },
         # `handlers` ya termina con llm_fallback y unknown_command, en ese orden, asi
         # que alcanza con pasarlo tal cual: primero los handlers especificos y el LLM

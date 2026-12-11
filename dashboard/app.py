@@ -87,6 +87,19 @@ SYNC_LOG         = Path(__file__).parent / "sync.log"
 
 IS_CLOUD = not CSV_PATH.exists()
 
+# Los CSV de interacciones (web y Telegram) se escriben en hora argentina desde el
+# 26/09/2026 (commit 5ad777a, hora_local.ahora()). Antes se escribian con la hora
+# del server, que esta en UTC. Restarle 3 horas a todo corria tres horas los datos
+# nuevos: solo se corrigen las filas viejas.
+CSV_EN_HORA_ARGENTINA_DESDE = pd.Timestamp("2026-09-27")
+
+
+def a_hora_argentina(ts):
+    ts = pd.to_datetime(ts, errors="coerce")
+    viejas = ts < CSV_EN_HORA_ARGENTINA_DESDE
+    return ts.where(~viejas, ts - pd.Timedelta(hours=3))
+
+
 @st.cache_data(ttl=3600)
 def load_data(pa_token: str = "", pa_user: str = "facundol") -> pd.DataFrame:
     """Carga datos web. Puro: no llama a st.* para compatibilidad con st.cache_data."""
@@ -100,7 +113,7 @@ def load_data(pa_token: str = "", pa_user: str = "facundol") -> pd.DataFrame:
         df = pd.read_csv(StringIO(resp.text), parse_dates=["timestamp"])
     else:
         df = pd.read_csv(str(CSV_PATH), parse_dates=["timestamp"])
-    df["timestamp"] = df["timestamp"] - pd.Timedelta(hours=3)
+    df["timestamp"] = a_hora_argentina(df["timestamp"])
     df["date"]    = df["timestamp"].dt.date
     df["hour"]    = df["timestamp"].dt.hour
     df["weekday"] = df["timestamp"].dt.day_name()
@@ -170,7 +183,7 @@ def load_tg_data(pa_token: str = "", pa_user: str = "facundol") -> pd.DataFrame:
             if not TG_CSV_PATH.exists():
                 return pd.DataFrame(columns=["timestamp","user_id","user_message","response_type","bot_reply","date","hour","weekday","source"])
             df = pd.read_csv(str(TG_CSV_PATH), parse_dates=["timestamp"])
-        df["timestamp"] = df["timestamp"] - pd.Timedelta(hours=3)
+        df["timestamp"] = a_hora_argentina(df["timestamp"])
         df["date"]    = df["timestamp"].dt.date
         df["hour"]    = df["timestamp"].dt.hour
         df["weekday"] = df["timestamp"].dt.day_name()

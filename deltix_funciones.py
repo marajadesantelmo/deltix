@@ -27,7 +27,9 @@ from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, VIGENCIA_UBICACION_MIN, 
                               radio_texto, texto_de_resultado, RADIO_MUELLE_M,
                               BOTON_IDA, BOTON_VUELTA, PREGUNTA_SENTIDO, boton_otro_sentido,
                               sentido_del_boton,
-                              hay_recorridos_cerca, BOTON_BUSCAR_EN_MAPA)
+                              hay_recorridos_cerca, BOTON_BUSCAR_EN_MAPA,
+                              proximas_lanchas_ampliando, resumen_para_registro,
+                              texto_vuelta_interislena)
 from mapa_lanchas import png as mapa_png
 import muelles_telegram as muelles_db
 from hora_local import ahora
@@ -159,15 +161,15 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE)-> None:
         user_experience = pd.concat([user_experience, pd.DataFrame([user_info])], ignore_index=True)
         user_experience.to_csv(user_experience_path, index=False)
 
-    await context.bot.send_message(
+    await context.tracked_send(
         chat_id=update.effective_chat.id,
         text=(f"Hola {update.effective_user.first_name}! soy Deltix, el bot del humedal &#128057"),
         parse_mode='HTML')
-    await context.bot.send_message(
+    await context.tracked_send(
         chat_id=update.effective_chat.id,
         text=("En qué te puedo ayudar? Elegí alguna actividad para continuar:\n "),
         parse_mode='HTML')
-    await context.bot.send_message(
+    await context.tracked_send(
         chat_id=update.effective_chat.id,
         text=generate_main_menu(),
         parse_mode='HTML',
@@ -187,18 +189,18 @@ async def start2(update: Update, context: ContextTypes.DEFAULT_TYPE)-> None:
     ]
     response = random.choice(responses)
     time.sleep(2)
-    await context.bot.send_message(
+    await context.tracked_send(
         chat_id=update.effective_chat.id,
         text=response,
         parse_mode='HTML'
     )
     time.sleep(2)
-    await context.bot.send_message(
+    await context.tracked_send(
         chat_id=update.effective_chat.id,
         text=("En qué te puedo ayudar? Elegí alguna actividad para continuar:\n "),
         parse_mode='HTML'
     )
-    await context.bot.send_message(
+    await context.tracked_send(
         chat_id=update.effective_chat.id,
         text=generate_main_menu(),
         parse_mode='HTML',
@@ -211,7 +213,7 @@ async def menu(update: Update, context: ContextTypes.DEFAULT_TYPE)-> None:
     '''
     chat_id = update.effective_chat.id
     user = update.effective_user
-    await context.bot.send_message(
+    await context.tracked_send(
         chat_id=update.effective_chat.id,
         text=generate_main_menu(),
         parse_mode='HTML',
@@ -246,8 +248,8 @@ async def answer_agenda(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
     t = update.message.text.lower()
 
     async def _photo_msg(path, text):
-        await context.bot.send_photo(chat_id, open(path, "rb"))
-        await context.bot.send_message(chat_id, text=text, parse_mode='HTML')
+        await context.tracked_photo(chat_id, open(path, "rb"))
+        await context.tracked_send(chat_id, text=text, parse_mode='HTML')
 
     if 'amanita' in t:
         await _photo_msg(amanita_path,
@@ -343,13 +345,13 @@ async def answer_agenda(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
             "Compra mínima: 5 bolsas\n\n"
             "📞 1564584445")
     elif 'agua' in t:
-        await context.bot.send_message(chat_id,
+        await context.tracked_send(chat_id,
             "<b>Agua a tu Muelle</b>\n\n"
             "Reparto de agua potable en bidones de 10 litros a tu muelle\n\n"
             "@gabygallo_gil · 📞 1164584445",
             parse_mode='HTML')
     elif 'sublinor' in t:
-        await context.bot.send_message(chat_id,
+        await context.tracked_send(chat_id,
             "<b>Sublinor Gráfica</b>\n\n"
             "Imprenta en Acassuso y en el Delta del Tigre\n"
             "Rompecabezas, posavasos, papelería, merchandising\n\n"
@@ -365,7 +367,7 @@ async def answer_agenda(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
             "📍 Cabañas Mayuwausi — Arroyo Reyes\n\n"
             "@lau_g_yoga · 📞 1130614215")
     elif 'igarapé' in t or 'igarape' in t:
-        await context.bot.send_message(chat_id,
+        await context.tracked_send(chat_id,
             "<b>Igarapé Delta</b>\n\n"
             "Excursiones de Navegación, Senderismo, Canotaje y Turismo Rural\n"
             "Naturaleza · Cultura · Aventura — Delta Salvaje\n"
@@ -392,7 +394,7 @@ async def answer_agenda(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
             "Base en Arroyo Espera, Delta del Paraná\n\n"
             "📞 1165012823 / 1131761412")
     elif 'globo rojo' in t:
-        await context.bot.send_message(chat_id,
+        await context.tracked_send(chat_id,
             "🛒 <b>Proveeduría Globo Rojo</b>\n\n"
             "Almacén de ramos generales en el Río Carapachay\n"
             "Venta de carbón, leña, nafta y gas YPF\n\n"
@@ -400,7 +402,7 @@ async def answer_agenda(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
             "📞 1125512762 / 1125773931",
             parse_mode='HTML')
     elif 'electricista' in t:
-        await context.bot.send_message(chat_id,
+        await context.tracked_send(chat_id,
             "⚡ <b>Electricista — Gonzalo</b>\n\n"
             "Trabajos eléctricos monofásicos y trifásicos\n"
             "Venta e instalación de kits fotovoltaicos\n"
@@ -424,8 +426,8 @@ async def amanita(update: Update, context: ContextTypes.DEFAULT_TYPE)-> None:
     chat_id = update.effective_chat.id
     user = update.effective_user
     
-    await context.bot.send_photo(chat_id, open(amanita_path, "rb"))
-    await context.bot.send_message(
+    await context.tracked_photo(chat_id, open(amanita_path, "rb"))
+    await context.tracked_send(
         chat_id=update.effective_chat.id,
         text=(
             "<b>Experiencias en Canoa Isleña</b>\n\n"
@@ -444,8 +446,8 @@ async def alfareria(update: Update, context: ContextTypes.DEFAULT_TYPE)-> None:
     '''
     chat_id = update.effective_chat.id
     user = update.effective_user    
-    await context.bot.send_photo(chat_id, open(alfareria_path, "rb"))
-    await context.bot.send_message(
+    await context.tracked_photo(chat_id, open(alfareria_path, "rb"))
+    await context.tracked_send(
         chat_id=update.effective_chat.id,
         text=(
             "<b>Kutral Alfarería</b>\n\n"
@@ -463,8 +465,8 @@ async def labusqueda(update: Update, context: ContextTypes.DEFAULT_TYPE)-> None:
     '''
     chat_id = update.effective_chat.id
     user = update.effective_user
-    await context.bot.send_photo(chat_id, open(labusqueda_path, "rb"))
-    await context.bot.send_message(
+    await context.tracked_photo(chat_id, open(labusqueda_path, "rb"))
+    await context.tracked_send(
         chat_id=update.effective_chat.id,
         text=(
             "<b>La Búsqueda</b>\n\n"
@@ -483,8 +485,8 @@ async def canaveralkayaks(update: Update, context: ContextTypes.DEFAULT_TYPE)-> 
     '''
     chat_id = update.effective_chat.id
     user = update.effective_user
-    await context.bot.send_photo(chat_id, open(canaveral_path, "rb"))
-    await context.bot.send_message(
+    await context.tracked_photo(chat_id, open(canaveral_path, "rb"))
+    await context.tracked_send(
         chat_id=update.effective_chat.id,
         text=(
             "<b>Cañaveral Kayaks</b>\n\n"
@@ -503,8 +505,8 @@ async def charco_masajes(update: Update, context: ContextTypes.DEFAULT_TYPE)-> N
     '''
     chat_id = update.effective_chat.id
     user = update.effective_user
-    await context.bot.send_photo(chat_id, open(charco_masajes_path, "rb"))
-    await context.bot.send_message(
+    await context.tracked_photo(chat_id, open(charco_masajes_path, "rb"))
+    await context.tracked_send(
         chat_id=update.effective_chat.id,
         text=(
             "<b>Masaje Thai</b>\n\n"
@@ -521,8 +523,8 @@ async def familia_islena(update: Update, context: ContextTypes.DEFAULT_TYPE)-> N
     '''
     chat_id = update.effective_chat.id
     user = update.effective_user
-    await context.bot.send_photo(chat_id, open(familia_islena_path, "rb"))
-    await context.bot.send_message(
+    await context.tracked_photo(chat_id, open(familia_islena_path, "rb"))
+    await context.tracked_send(
         chat_id=update.effective_chat.id,
         text=(
             "<b>La Familia Isleña</b>\n\n"
@@ -533,8 +535,8 @@ async def familia_islena(update: Update, context: ContextTypes.DEFAULT_TYPE)-> N
         ),
         parse_mode='HTML')
     time.sleep(3)
-    await context.bot.send_photo(chat_id, open(familia_islena_path1, "rb"))
-    await context.bot.send_photo(chat_id, open(familia_islena_path2, "rb"))
+    await context.tracked_photo(chat_id, open(familia_islena_path1, "rb"))
+    await context.tracked_photo(chat_id, open(familia_islena_path2, "rb"))
     return ConversationHandler.END
 
 async def mimbre_del_chiricote(update: Update, context: ContextTypes.DEFAULT_TYPE)-> None:
@@ -543,8 +545,8 @@ async def mimbre_del_chiricote(update: Update, context: ContextTypes.DEFAULT_TYP
     '''
     chat_id = update.effective_chat.id
     user = update.effective_user
-    await context.bot.send_photo(chat_id, open(mimbre_chiricote_path, "rb"))
-    await context.bot.send_message(
+    await context.tracked_photo(chat_id, open(mimbre_chiricote_path, "rb"))
+    await context.tracked_send(
         chat_id=update.effective_chat.id,
         text=(
             "<b>Mimbre del Chiricote</b>\n\n"
@@ -589,7 +591,7 @@ async def answer_charlar(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
             await context.tracked_reply(
                 "Me parece que ya estabas suscriptx vos! Igual te voy a estar enviando los reportes todos los días. Ahí te mando el reporte actual"
             )
-            await context.bot.send_photo(chat_id, open(marea_image_path, "rb"))
+            await context.tracked_photo(chat_id, open(marea_image_path, "rb"))
             time.sleep(5)
             await context.tracked_reply(
                 "También te puedo mandar todos los días una captura de pantalla del pronóstico de Windgurú para la zona de las islas. Querés?",
@@ -610,7 +612,7 @@ async def answer_charlar(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
             await context.tracked_reply(
                 "Te mando ahora el último pronóstico que tengo...",
             )
-            await context.bot.send_photo(chat_id, open(marea_image_path, "rb"))
+            await context.tracked_photo(chat_id, open(marea_image_path, "rb"))
             time.sleep(5)
             await context.tracked_reply(
                 "También te puedo mandar todos los días una captura de pantalla del pronóstico de Windgurú para la zona de las islas. Querés?",
@@ -660,11 +662,11 @@ async def mareas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         update_user_experience(user.id, 'mareas')
         if random.random() < 1/3:
             await context.tracked_reply(f"Ya te busco el informe del INA {update.effective_user.first_name}")
-            await context.bot.send_photo(chat_id, open(carpinchix_trabajando_path, "rb"))
+            await context.tracked_photo(chat_id, open(carpinchix_trabajando_path, "rb"))
             time.sleep(3)
         # await context.tracked_reply("No estoy enviando reporte de mareas :( El INA no está publicando su pronóstico debido a los recortes de personal en el estado")
         await context.tracked_reply("Acá tenés el informe de mareas")
-        await context.bot.send_photo(chat_id, open(marea_image_path, "rb"))
+        await context.tracked_photo(chat_id, open(marea_image_path, "rb"))
         _aviso_png = aviso_png_viejo()
         if _aviso_png:
             await context.tracked_reply("⚠️ Ojo: " + _aviso_png)
@@ -691,7 +693,7 @@ async def windguru(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         chat_id=update.effective_chat.id
         update_user_experience(user.id, 'windguru')
         await context.tracked_reply("Ahí te mando el pronóstico de windguru")
-        await context.bot.send_photo(chat_id, open(windguru_image_path, "rb"))
+        await context.tracked_photo(chat_id, open(windguru_image_path, "rb"))
         time.sleep(4)
         if user.id in user_experience['User ID'][user_experience['suscr_windguru_ofrecida'].isna()].values:
             await context.tracked_reply("Querés suscribirte para recibir esto todos los días?",
@@ -801,7 +803,7 @@ async def mareas_suscribir(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         return ConversationHandler.END
     if user_response == 'no':
         await context.tracked_reply("Bueno dale! avisame si necesitás algo más")
-        await context.bot.send_message(
+        await context.tracked_send(
             chat_id=update.effective_chat.id,
             text=generate_main_menu(),
             parse_mode='HTML',
@@ -839,30 +841,30 @@ async def memes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         user = update.effective_user
         chat_id=update.effective_chat.id
         #update_user_experience(user.id, 'memes')
-        await context.bot.send_message(chat_id, "...me encantan los memes islenials &#128514 Te mando uno.",
+        await context.tracked_send(chat_id, "...me encantan los memes islenials &#128514 Te mando uno.",
                                         parse_mode='HTML')
         numero = random.randint(1, 56)
-        await context.bot.send_photo(chat_id, open(f"{memes_path}{numero}.png", "rb"))
+        await context.tracked_photo(chat_id, open(f"{memes_path}{numero}.png", "rb"))
         time.sleep(6)
-        await context.bot.send_message(chat_id, "Buenísimo, no? Son de la página Memes Islenials. Te recomiendo que la sigas en las redes",)
-        await context.bot.send_message(chat_id, "Querés otro meme?")
+        await context.tracked_send(chat_id, "Buenísimo, no? Son de la página Memes Islenials. Te recomiendo que la sigas en las redes",)
+        await context.tracked_send(chat_id, "Querés otro meme?")
         return ANSWER_meme
 
 async def answer_meme(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         '''Envía otro meme tras el primero (respuesta afirmativa).'''
         chat_id = update.effective_chat.id
         numero = random.randint(1, 56)
-        await context.bot.send_photo(chat_id, open(f"{memes_path}{numero}.png", "rb"))
-        await context.bot.send_message(chat_id, "Uno más?")
+        await context.tracked_photo(chat_id, open(f"{memes_path}{numero}.png", "rb"))
+        await context.tracked_send(chat_id, "Uno más?")
         return ANSWER_meme2
 
 async def answer_meme2(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         '''Envía otro meme (respuesta afirmativa en ronda 2+).'''
         chat_id = update.effective_chat.id
         numero = random.randint(1, 56)
-        await context.bot.send_photo(chat_id, open(f"{memes_path}{numero}.png", "rb"))
+        await context.tracked_photo(chat_id, open(f"{memes_path}{numero}.png", "rb"))
         time.sleep(5)
-        await context.bot.send_message(chat_id, "Te mando otro?")
+        await context.tracked_send(chat_id, "Te mando otro?")
         return ANSWER_meme
 
 async def answer_meme_fallback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -1088,12 +1090,14 @@ colectivas_intro_path = base_path + 'colectivas_intro_vista.txt'
 # Las consultas que se pueden contestar completas. La clave es la etiqueta: lo
 # que dice el botón y lo que queda guardado. Son las combinaciones que ofrece el
 # flujo de Telegram, que no son las mismas que las de la web: de Interisleña acá
-# hay ida de verano, ida de invierno y el Museo, sin vuelta.
+# hay ida de verano, ida de invierno, la vuelta a Tigre (de invierno, en texto: ver
+# texto_vuelta_interislena en proximas_lanchas.py) y el Museo.
 CONSULTAS_COLECTIVAS = {
     'Jilguero ida':                   {'linea': 'jilguero', 'direccion': 'ida'},
     'Jilguero vuelta':                {'linea': 'jilguero', 'direccion': 'vuelta'},
     'Interisleña verano':             {'linea': 'interislena', 'temporada': 'verano'},
     'Interisleña invierno':           {'linea': 'interislena', 'temporada': 'invierno'},
+    'Interisleña vuelta':             {'linea': 'interislena', 'vuelta': True},
     'Museo Sarmiento':                {'linea': 'interislena', 'museo': True},
     'Lineas Delta ida escolar':       {'linea': 'lineasdelta', 'direccion': 'ida', 'epoca': 'escolar'},
     'Lineas Delta ida no escolar':    {'linea': 'lineasdelta', 'direccion': 'ida', 'epoca': 'no escolar'},
@@ -1121,6 +1125,9 @@ def normalizar_colectiva(texto):
 
 
 ETIQUETAS_COLECTIVAS = {normalizar_colectiva(e): e for e in CONSULTAS_COLECTIVAS}
+# Cómo pide la gente la vuelta ("horario interisleña hacia continente", "regreso a Tigre")
+# ('tigre' no: "interisleña desde tigre" es la ida)
+PALABRAS_VUELTA = {'vuelta', 'volver', 'regreso', 'regresar', 'continente'}
 
 
 def parsear_colectiva(texto):
@@ -1138,6 +1145,9 @@ def parsear_colectiva(texto):
     if t in ETIQUETAS_COLECTIVAS:
         return ETIQUETAS_COLECTIVAS[t]
     palabras = t.split()
+
+    if 'interislena' in palabras and (set(palabras) & PALABRAS_VUELTA):
+        return 'Interisleña vuelta'
 
     if 'museo' in palabras or 'sarmiento' in palabras:
         return 'Museo Sarmiento'
@@ -1207,6 +1217,51 @@ def guardar_ultima_colectiva(user_id, etiqueta):
         print(f"No se pudo guardar la ultima consulta de colectivas: {e}")
 
 
+def _teclado_fin_colectiva():
+    """Después de una tabla: el cálculo por muelle a un toque, y volver.
+
+    Antes las tablas cerraban con el menú principal y el cálculo por muelle quedaba
+    escondido en /colectivas: la gente que veía una tabla y quería saber a qué hora
+    pasaba por su muelle escribía "calcular horario interisleña" y no lo encontraba.
+    """
+    return ReplyKeyboardMarkup([[KeyboardButton(BOTON_LANCHAS_CERCA, request_location=True)],
+                                ["/colectivas", "/menu"]], one_time_keyboard=True)
+
+
+TIP_CALCULAR = "📍 ¿A qué hora pasa por tu muelle? Tocá «%s» y te lo calculo."
+
+
+def recordar_respuesta_lanchas(context, texto):
+    """Guarda la última respuesta de lanchas, para las preguntas de seguimiento al LLM."""
+    try:
+        context.user_data['ultimo_lanchas'] = {'cuando': time.time(), 'texto': texto}
+    except Exception:
+        pass
+
+
+# Preguntas de seguimiento a una respuesta de lanchas: "no hay una a las 6 am?",
+# "y más tarde?", "la siguiente?". Sobre el texto normalizado.
+_SEGUIMIENTO_RE = re.compile(
+    r'\b(hay|otra|otro|antes|despues|tarde|temprano|siguiente|proxima|ultima|primera|'
+    r'sale|pasa|llega|horario|hora|vuelta|ida)\b|\ba las\b|\b\d{1,2}(:\d\d)?\s*(am|pm|hs|h)?\b')
+SEGUIMIENTO_MIN = 30
+
+
+def contexto_seguimiento_lanchas(context, texto):
+    """Contexto extra para el LLM si el mensaje sigue a una respuesta de lanchas, o None."""
+    try:
+        u = context.user_data.get('ultimo_lanchas')
+    except Exception:
+        return None
+    if not u or time.time() - u['cuando'] > SEGUIMIENTO_MIN * 60:
+        return None
+    if not _SEGUIMIENTO_RE.search(normalizar_colectiva(texto)):
+        return None
+    return ("ÚLTIMA RESPUESTA DE LANCHAS QUE LE DIO DELTIX A ESTA PERSONA (hace "
+            f"{int((time.time() - u['cuando']) // 60)} min). Su mensaje es probablemente una pregunta "
+            "sobre esto; contestá con los horarios de abajo, sin inventar ninguno:\n" + u['texto'])
+
+
 async def responder_colectiva(update: Update, context: ContextTypes.DEFAULT_TYPE, etiqueta) -> int:
     """Respuesta final de una consulta de colectivas, y la guarda para la próxima.
 
@@ -1218,40 +1273,56 @@ async def responder_colectiva(update: Update, context: ContextTypes.DEFAULT_TYPE
     guardar_ultima_colectiva(update.effective_user.id, etiqueta)
 
     if consulta.get('museo'):
-        await context.bot.send_message(chat_id, texto_museo(html=True), parse_mode='HTML')
+        await context.tracked_send(chat_id, texto_museo(html=True), parse_mode='HTML')
         time.sleep(1)
-        await context.bot.send_message(
+        await context.tracked_send(
             chat_id,
-            "Si ves que hay algún horario incorrecto o información a corregir, no dudes en mandarle un mensajito al equipo Deltix\n\n" + TIP_TARIFAS,
-            reply_markup=main_menu_keyboard)
+            "Si ves que hay algún horario incorrecto o información a corregir, no dudes en mandarle un mensajito al equipo Deltix\n\n"
+            + TIP_TARIFAS + "\n\n" + TIP_CALCULAR % BOTON_LANCHAS_CERCA,
+            reply_markup=_teclado_fin_colectiva())
+        recordar_respuesta_lanchas(context, texto_museo())
+        return ConversationHandler.END
+
+    if consulta.get('vuelta'):
+        texto = texto_vuelta_interislena(html=True)
+        await context.tracked_send(chat_id, texto, parse_mode='HTML')
+        await context.tracked_send(
+            chat_id, f"Siempre recomiendo llamar antes a la empresa porque los horarios suelen cambiar. "
+            f"El teléfono es 4749-0900\n\n{TIP_TARIFAS}\n\n" + TIP_CALCULAR % BOTON_LANCHAS_CERCA,
+            reply_markup=_teclado_fin_colectiva())
+        recordar_respuesta_lanchas(context, texto_vuelta_interislena())
         return ConversationHandler.END
 
     if consulta['linea'] == 'jilguero':
         sentido = 'ida a la isla' if consulta['direccion'] == 'ida' else 'vuelta a Tigre'
         foto = jilguero_ida_path if consulta['direccion'] == 'ida' else jilguero_vuelta_path
-        await context.bot.send_message(chat_id, f"Estos son los horarios de {sentido} de Jilguero. Si ves que hay algún horario incorrecto o información a corregir, no dudes en mandarle un mensajito al equipo Deltix")
-        await context.bot.send_photo(chat_id, open(foto, "rb"))
+        await context.tracked_send(chat_id, f"Estos son los horarios de {sentido} de Jilguero. Si ves que hay algún horario incorrecto o información a corregir, no dudes en mandarle un mensajito al equipo Deltix")
+        await context.tracked_photo(chat_id, open(foto, "rb"))
         time.sleep(1)
-        await context.bot.send_message(chat_id, f"Siempre recomiendo llamar antes a la empresa porque los horarios suelen cambiar. El teléfono es 4749-0987\n\n{TIP_TARIFAS}",
-                           reply_markup=main_menu_keyboard)
+        await context.tracked_send(chat_id, f"Siempre recomiendo llamar antes a la empresa porque los horarios suelen cambiar. El teléfono es 4749-0987\n\n{TIP_TARIFAS}\n\n" + TIP_CALCULAR % BOTON_LANCHAS_CERCA,
+                           reply_markup=_teclado_fin_colectiva())
+        recordar_respuesta_lanchas(context, f"Le mostré la tabla (imagen) de {sentido} de Jilguero.")
         return ConversationHandler.END
 
     if consulta['linea'] == 'interislena':
         temporada = consulta['temporada']
         foto = interislena_ida_invierno_path if temporada == 'invierno' else interislena_ida_verano_path
-        await context.bot.send_photo(chat_id, open(foto, "rb"))
-        await context.bot.send_message(chat_id, f"Estos son los horarios de {temporada} de Interisleña. Si ves que hay algún horario incorrecto o información a corregir, no dudes en mandarle un mensajito al equipo Deltix")
+        await context.tracked_photo(chat_id, open(foto, "rb"))
+        await context.tracked_send(chat_id, f"Estos son los horarios de {temporada} de Interisleña. Si ves que hay algún horario incorrecto o información a corregir, no dudes en mandarle un mensajito al equipo Deltix")
         time.sleep(1)
-        await context.bot.send_message(chat_id, f"Siempre recomiendo llamar antes a la empresa porque los horarios suelen cambiar. El teléfono es 4749-0900\n\n{TIP_TARIFAS}",
-                           reply_markup=main_menu_keyboard)
+        await context.tracked_send(chat_id, f"Siempre recomiendo llamar antes a la empresa porque los horarios suelen cambiar. El teléfono es 4749-0900\n\n{TIP_TARIFAS}\n\n" + TIP_CALCULAR % BOTON_LANCHAS_CERCA,
+                           reply_markup=_teclado_fin_colectiva())
+        recordar_respuesta_lanchas(context, f"Le mostré la tabla (imagen) de ida a la isla de {temporada} de Interisleña.")
         return ConversationHandler.END
 
     # Lineas Delta
     sentido = 'ida a la isla' if consulta['direccion'] == 'ida' else 'vuelta a tigre'
     await context.tracked_reply(f"Estos son los horarios de {sentido} en época {consulta['epoca']}.")
-    await context.bot.send_photo(
+    await context.tracked_photo(
         chat_id, open(LINEAS_DELTA_FOTOS[(consulta['direccion'], consulta['epoca'])], "rb"))
-    await context.bot.send_message(chat_id, TIP_TARIFAS, reply_markup=main_menu_keyboard)
+    await context.tracked_send(chat_id, TIP_TARIFAS + "\n\n" + TIP_CALCULAR % BOTON_LANCHAS_CERCA,
+                               reply_markup=_teclado_fin_colectiva())
+    recordar_respuesta_lanchas(context, f"Le mostré la tabla (imagen) de Líneas Delta, {sentido}, época {consulta['epoca']}.")
     return ConversationHandler.END
 
 
@@ -1303,9 +1374,11 @@ def _primera_vez_calcular(user_id):
 
 
 def _teclado_pedir_ubicacion(guardados=None):
-    """Botón para compartir la ubicación y, si hay, los muelles guardados."""
+    """Botón para compartir la ubicación y, si hay, los muelles guardados. Sin muelles,
+    la alternativa de marcarlo en el mapa: hubo quien eligió el sentido, no estaba en
+    el muelle y nunca mandó la ubicación."""
     filas = [[KeyboardButton(BOTON_COMPARTIR_UBICACION, request_location=True)]]
-    filas += _filas_muelles(guardados or [])
+    filas += _filas_muelles(guardados or []) or [[BOTON_BUSCAR_EN_MAPA]]
     filas.append(["/colectivas", "/menu"])
     return ReplyKeyboardMarkup(filas, one_time_keyboard=True, input_field_placeholder="Compartí tu ubicación")
 
@@ -1339,6 +1412,8 @@ def _teclado_lanchas(r, con_mapa, desde_muelle=False, ofrecer_guardar=False, ofr
     # Mapa y radios son botones cortos: van juntos en una fila para que el teclado
     # no tape la respuesta en el celular
     base = RADIO_MUELLE_M if desde_muelle else RADIO_LANCHAS
+    if r.get('ampliado_desde'):
+        base = r['radio_m']     # a 200 m no había nada: "Volver a 200 m" no sirve
     cortos = [BOTON_LANCHAS_MAPA] if con_mapa and r['pasadas'] else []
     cortos += botones_radio(r['radio_m'], r['rio'] is not None, base=base)
     if cortos:
@@ -1404,15 +1479,23 @@ async def _responder_lanchas_cerca(update: Update, context: ContextTypes.DEFAULT
     # Desde un muelle el radio arranca más chico (como en la web) y se recuerda aparte
     # del que se eligió para el GPS.
     clave_radio = 'lanchas_radio_muelle' if muelle else 'lanchas_radio'
+    # Si la persona no eligió un radio, desde un muelle se amplía solo cuando a 200 m
+    # no aparece ningún recorrido (ver proximas_lanchas_ampliando)
+    ampliar = bool(muelle) and clave_radio not in context.user_data
     radio = context.user_data.get(clave_radio, RADIO_MUELLE_M if muelle else RADIO_LANCHAS)
     # El cálculo recorre unos miles de puntos: en otro hilo, para no frenar al bot.
     sentido = (context.user_data.get('lanchas_sentido') or {}).get('sentido')
     if sentido:      # el sentido sigue valiendo mientras la persona consulta
         context.user_data['lanchas_sentido']['cuando'] = time.time()
-    r = await asyncio.to_thread(proximas_lanchas, u['lat'], u['lon'],
+    calcular = proximas_lanchas_ampliando if ampliar else proximas_lanchas
+    r = await asyncio.to_thread(calcular, u['lat'], u['lon'],
                                 momento=update.message.date, radio_m=radio, sentido=sentido)
     texto = texto_de_resultado(r, muelle=muelle) + aviso_precision(u['precision'])
     context.user_data['lanchas_resultado'] = r       # para dibujar el mapa si lo pide
+    recordar_respuesta_lanchas(context, texto)
+    # Para el log: separa "no hay recorrido cerca" de "no pasan lanchas"
+    context.registro = (f"[lanchas cerca · {'muelle favorito · ' if muelle else ''}"
+                        f"{sentido or 'ida y vuelta'} · {resumen_para_registro(r)}]")
 
     # Después de un cálculo con el GPS: si ese lugar no es ya uno de sus muelles,
     # se ofrece guardarlo para la próxima. Si la base no responde, no se ofrece.
@@ -1462,7 +1545,7 @@ async def lanchas_mapa(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
     teclado = _teclado_lanchas(r, con_mapa=False, desde_muelle=bool(u.get('muelle')),
                                ofrecer_guardar='muelle_para_guardar' in context.user_data)
     if imagen:
-        await update.message.reply_photo(imagen, reply_markup=teclado)
+        await context.tracked_photo(update.effective_chat.id, imagen, reply_markup=teclado)
     else:
         await context.tracked_reply("No pude dibujar el mapa esta vez.", reply_markup=teclado)
     return ConversationHandler.END
@@ -1732,8 +1815,9 @@ async def answer_colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         return await LineasDelta(update, context)
     else:
         await context.tracked_reply(
-            "Perdón no entendí.",
-            reply_markup=main_menu_keyboard
+            "Perdón, no entendí 🤔 Elegí una opción de /colectivas, o tocá el botón de abajo "
+            "si querés saber a qué hora pasa una lancha por tu muelle.",
+            reply_markup=_teclado_fin_colectiva()
         )
         return ConversationHandler.END
 async def tarifas_colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -1746,49 +1830,59 @@ async def tarifas_colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
 async def Interislena(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     await context.tracked_reply(
-        "De Interisleña tengo los horarios de Ida hacia la isla, de verano y de invierno. "
-        "Y también el recorrido del Museo Sarmiento, que es el más pedido porque pasan "
-        "todas las lanchas y tiene ida y vuelta. ¿Cuál querés?",
+        "De Interisleña tengo la ida hacia la isla (verano e invierno), la vuelta a Tigre "
+        "y el recorrido del Museo Sarmiento, que es el más pedido porque pasan todas las "
+        "lanchas. ¿Cuál querés?",
         reply_markup=ReplyKeyboardMarkup(
-            [["Verano", "Invierno"], ["Museo"]],
+            [["Ida verano", "Ida invierno"], ["Vuelta a Tigre", "Museo"],
+             [KeyboardButton(BOTON_LANCHAS_CERCA, request_location=True)]],
             one_time_keyboard=True,
-            input_field_placeholder="Verano, invierno o museo"))
+            input_field_placeholder="Ida, vuelta o museo"))
     return ANSWER_interislena
 
 async def answer_interislena(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     user_response = update.message.text.lower()
     # El Museo va primero: es el recorrido mas pedido y no depende de temporada,
     # el cartel del muelle es uno solo para todo el año.
+    if update.message.text.strip().startswith("📍") or pide_lanchas_cerca(update.message.text):
+        return await lanchas_pedir_ubicacion(update, context)
     if 'museo' in user_response or 'sarmiento' in user_response:
         return await responder_colectiva(update, context, 'Museo Sarmiento')
+    if set(normalizar_colectiva(user_response).split()) & PALABRAS_VUELTA:
+        return await responder_colectiva(update, context, 'Interisleña vuelta')
     if 'invierno' in user_response:
         return await responder_colectiva(update, context, 'Interisleña invierno')
     elif 'verano' in user_response:
         return await responder_colectiva(update, context, 'Interisleña verano')
     else:
         await context.tracked_reply(
-            "Perdón no entendí.",
-            reply_markup=main_menu_keyboard
+            "Perdón, no entendí 🤔 Elegí una opción de /colectivas, o tocá el botón de abajo "
+            "si querés saber a qué hora pasa una lancha por tu muelle.",
+            reply_markup=_teclado_fin_colectiva()
         )
         return ConversationHandler.END
 async def Jilguero(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     await context.tracked_reply("En qué sentido querés viajar? Ida a la isla o vuelta a Tigre?",
                                     reply_markup=ReplyKeyboardMarkup(
-                                        [["Ida a la isla", "Vuelta a Tigre"]],
+                                        [["Ida a la isla", "Vuelta a Tigre"],
+                                         [KeyboardButton(BOTON_LANCHAS_CERCA, request_location=True)]],
                                         one_time_keyboard=True,
                                         input_field_placeholder="Ida a la isla o Vuelta a Tigre"))
     return ANSWER_jilguero
 
 async def answer_jilguero(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     user_response = update.message.text.lower()
+    if update.message.text.strip().startswith("📍") or pide_lanchas_cerca(update.message.text):
+        return await lanchas_pedir_ubicacion(update, context)
     if 'ida' in user_response or 'isla' in user_response:
         return await responder_colectiva(update, context, 'Jilguero ida')
     elif 'vuelta' in user_response or 'tigre' in user_response:
         return await responder_colectiva(update, context, 'Jilguero vuelta')
     else:
         await context.tracked_reply(
-            "Perdón no entendí.",
-            reply_markup=main_menu_keyboard
+            "Perdón, no entendí 🤔 Elegí una opción de /colectivas, o tocá el botón de abajo "
+            "si querés saber a qué hora pasa una lancha por tu muelle.",
+            reply_markup=_teclado_fin_colectiva()
         )
         return ConversationHandler.END
 async def LineasDelta(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -1959,7 +2053,7 @@ async def almaceneras(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
     
     try:
         # Crear un mensaje con la lista de almaceneras disponibles
-        await context.bot.send_message(
+        await context.tracked_send(
             chat_id=update.effective_chat.id,
             text="📋 Acá te muestro las lanchas almaceneras disponibles. ¿Sobre cuál querés información?",
             parse_mode='HTML')
@@ -1981,7 +2075,7 @@ async def almaceneras(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
             input_field_placeholder="Selecciona una almacenera"
         )
         
-        await context.bot.send_message(
+        await context.tracked_send(
             chat_id=update.effective_chat.id,
             text="Seleccioná una lancha almacenera para ver sus detalles:",
             reply_markup=reply_markup)
@@ -1989,7 +2083,7 @@ async def almaceneras(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
         return ANSWER_almacenera_select
         
     except Exception as e:
-        await context.bot.send_message(
+        await context.tracked_send(
             chat_id=update.effective_chat.id,
             text="Lo siento, tuve un problema al obtener la información de las almaceneras. Por favor, intentá más tarde.",
             parse_mode='HTML')
@@ -2005,7 +2099,7 @@ async def almacenera_selected(update: Update, context: ContextTypes.DEFAULT_TYPE
     try:
         if selected == "Ver todas":
             # Si el usuario quiere ver todas las almaceneras
-            await context.bot.send_message(
+            await context.tracked_send(
                 chat_id=update.effective_chat.id,
                 text="Acá te muestro la información de todas las lanchas almaceneras:")
             
@@ -2016,7 +2110,7 @@ async def almacenera_selected(update: Update, context: ContextTypes.DEFAULT_TYPE
                 if info['telefono']:
                     message += f"📞 {info['telefono']}"
                 
-                await context.bot.send_message(
+                await context.tracked_send(
                     chat_id=update.effective_chat.id,
                     text=message,
                     parse_mode='HTML')
@@ -2035,7 +2129,7 @@ async def almacenera_selected(update: Update, context: ContextTypes.DEFAULT_TYPE
                     if info['telefono']:
                         message += f"\n📞 Teléfono: {info['telefono']}"
                     
-                    await context.bot.send_message(
+                    await context.tracked_send(
                         chat_id=update.effective_chat.id,
                         text=message,
                         parse_mode='HTML')
@@ -2043,13 +2137,13 @@ async def almacenera_selected(update: Update, context: ContextTypes.DEFAULT_TYPE
                     break
             
             if not found:
-                await context.bot.send_message(
+                await context.tracked_send(
                     chat_id=update.effective_chat.id,
                     text="No encontré información sobre esa almacenera. Por favor, elegí una de la lista.")
                 return ANSWER_almacenera_select
         
         # Mensaje final con recomendación
-        await context.bot.send_message(
+        await context.tracked_send(
             chat_id=update.effective_chat.id,
             text="Los horarios y recorridos de las almaceneras pueden variar, te recomiendo escribir o llamar para confirmar.",
             reply_markup=main_menu_keyboard)
@@ -2057,7 +2151,7 @@ async def almacenera_selected(update: Update, context: ContextTypes.DEFAULT_TYPE
         return ConversationHandler.END
         
     except Exception as e:
-        await context.bot.send_message(
+        await context.tracked_send(
             chat_id=update.effective_chat.id,
             text="Lo siento, tuve un problema al mostrar la información. Por favor, intentá más tarde.",
             parse_mode='HTML',
@@ -2165,7 +2259,7 @@ async def hidrografia_suscribir(update: Update, context: ContextTypes.DEFAULT_TY
         return ConversationHandler.END
     if user_response == 'no':
         await context.tracked_reply("Bueno dale! avisame si necesitás algo más")
-        await context.bot.send_message(
+        await context.tracked_send(
             chat_id=update.effective_chat.id,
             text=generate_main_menu(),
             parse_mode='HTML',

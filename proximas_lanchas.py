@@ -365,8 +365,12 @@ _RADIO_EN_TEXTO_RE = re.compile(r'(\d+(?:[.,]\d+)?)\s*(km|m)\b')
 # "hay lanchas cerca mío?", "qué colectiva pasa cerca de mi ubicación", sobre el
 # texto sin acentos y en minúsculas. Exige "cerca mío/de mí/de acá" o "mi
 # ubicación": "la lancha que pasa cerca del museo" es otra pregunta.
+# También "calcular horario interisleña" o "a qué hora pasa por mi muelle": así lo
+# escribió gente que había visto el botón "📍 Calcular horario…" y no lo encontraba.
 _PIDE_LANCHAS_CERCA_RE = re.compile(
-    r'\b(lanchas?|colectivas?)\b.*\b(cerca (mio|mia|de mi|de aca|de donde estoy)|donde estoy|mi ubicacion)\b')
+    r'\b(lanchas?|colectivas?)\b.*\b(cerca (mio|mia|de mi|de aca|de donde estoy)|donde estoy|mi ubicacion)\b'
+    r'|\bcalcul\w*\b.*\b(horarios?|lanchas?|colectivas?|muelle)\b'
+    r'|\bpor mi muelle\b')
 
 
 def radio_texto(metros):
@@ -429,8 +433,8 @@ def texto_de_resultado(r, muelle=None):
     if r['rio'] is None and muelle:
         return ("🛥️ No encontré recorridos de lanchas colectivas a menos de "
                 f"{distancia_texto(r['radio_m'])} de tu muelle «{muelle}».\n"
-                f"Fijate en «{BOTON_MIS_MUELLES}» que esté marcado sobre la orilla del río, "
-                "o mirá los horarios completos de cada línea.")
+                f"Puede que haya quedado marcado lejos del río: fijate en «{BOTON_MIS_MUELLES}» que "
+                "esté sobre la orilla, o mirá los horarios completos de cada línea.")
     if r['rio'] is None:
         return ("🛥️ No encontré recorridos de lanchas colectivas a menos de "
                 f"{distancia_texto(r['radio_m'])} de tu ubicación.\n"
@@ -452,6 +456,10 @@ def texto_de_resultado(r, muelle=None):
     else:
         encabezado = f"Próximas lanchas{direccion} cerca de vos · {r['rio']} · {cuando}"
     lineas = [encabezado]
+    if r.get('ampliado_desde'):
+        donde = f"de tu muelle «{muelle}»" if muelle else "de tu ubicación"
+        lineas.append(f"📏 A menos de {distancia_texto(r['ampliado_desde'])} {donde} no pasa ninguna "
+                      f"lancha: busqué hasta {distancia_texto(r['radio_m'])}.")
     if dia['feriado']:
         lineas.append(f"Feriado ({dia['feriado']}): horarios de domingo.")
     lineas.append("")
@@ -480,6 +488,88 @@ def texto_de_resultado(r, muelle=None):
     estimadas = "Las horas son estimadas. " if any(p['estimada'] for p in r['pasadas']) else ""
     lineas.append(estimadas + "Confirmá con la empresa." + (f" {', '.join(sorted(telefonos))}." if telefonos else ""))
     return "\n".join(lineas)
+
+
+# ── Ampliar solo cuando desde un muelle no aparece nada ────────────────────
+# Desde un muelle guardado se arranca en 200 m. Si el muelle quedó marcado un poco
+# tierra adentro, a 200 m no hay ningún recorrido y la respuesta era "no encontré
+# nada": la gente no tocaba "Ampliar" y se iba (pasó en la web la primera semana).
+# Ahora, si en el radio de partida no hay ningún recorrido, se prueba con los
+# radios siguientes hasta AMPLIAR_HASTA_M y la respuesta avisa que se amplió.
+AMPLIAR_HASTA_M = 1000
+
+
+def proximas_lanchas_ampliando(lat, lon, radio_m=RADIO_M, hasta_m=AMPLIAR_HASTA_M, **kwargs):
+    """Como proximas_lanchas, pero si en radio_m no hay ningún recorrido prueba con
+    radios más grandes, hasta hasta_m. Si amplió, el resultado trae 'ampliado_desde'
+    con el radio original y 'radio_m' con el que encontró algo."""
+    r = proximas_lanchas(lat, lon, radio_m=radio_m, **kwargs)
+    if r['rio'] is not None:
+        return r
+    for radio in [x for x in RADIOS if radio_m < x <= hasta_m]:
+        otro = proximas_lanchas(lat, lon, radio_m=radio, **kwargs)
+        if otro['rio'] is not None:
+            otro['ampliado_desde'] = radio_m
+            return otro
+    return r
+
+
+def resumen_para_registro(r):
+    """Para el log: separa "no hay recorrido cerca" de "hay recorrido pero no pasan
+    lanchas", que antes se veían iguales ("0 lanchas")."""
+    if r['rio'] is None:
+        return f"sin recorrido a {r['radio_m']} m"
+    ampliado = f" (ampliado desde {r['ampliado_desde']} m)" if r.get('ampliado_desde') else ""
+    if not r['pasadas']:
+        return f"recorrido a {r['distancia_m']} m pero 0 pasadas · radio {r['radio_m']} m{ampliado}"
+    return f"radio {r['radio_m']} m{ampliado} · {len(r['pasadas'])} lanchas"
+
+
+# ── Vuelta de Interisleña, como texto ──────────────────────────────────────
+# Los horarios de vuelta son los de temporada de invierno de
+# rag/interislena.txt ("VUELTA — LLEGADAS A TIGRE DESDE LAS ISLAS"), sacados del
+# PDF colectivas/interislena_deep/Horarios-Interisleña-REGRESO-INVIERNO.pdf.
+# Son horas de LLEGADA a Tigre, no de salida de la isla. De verano no hay vuelta
+# publicada. Se arma desde horarios_lanchas.json para que la tabla, el cálculo
+# por muelle y esta respuesta usen los mismos datos.
+_DIAS_TEXTO = {'lv': 'L a V', 'sa': 'Sáb', 'do': 'Dom', 'sd': 'Sáb y Dom'}
+_ABREV = {'lu': 'L', 'ma': 'Ma', 'mi': 'Mi', 'ju': 'J', 'vi': 'V', 'sa': 'Sáb', 'do': 'Dom'}
+
+
+def _dias_texto(dias):
+    if isinstance(dias, list):
+        return '/'.join(_ABREV.get(x, x) for x in dias)
+    return _DIAS_TEXTO.get(dias, dias)
+
+
+def _hhmm(h):
+    return h[1:] if h.startswith('0') else h
+
+
+def texto_vuelta_interislena(html=False):
+    """Llegadas a Tigre de cada recorrido de Interisleña, agrupadas por recorrido."""
+    d = _cargar()['horarios']
+    grupos = {}
+    for s in d['servicios']:
+        if s['linea'] != 'interislena' or s['sentido'] != 'vuelta':
+            continue
+        filas = grupos.setdefault(s['destino'], {})
+        horas = filas.setdefault(_dias_texto(s['dias']), [])
+        for h, sale in zip(s.get('horas') or [], s.get('salidas') or [None] * len(s.get('horas') or [])):
+            horas.append(_hhmm(h) + (f" (sale de la isla {_hhmm(sale)})" if sale else ""))
+    negrita = (lambda t: f"<b>{t}</b>") if html else (lambda t: f"**{t}**")
+    partes = [negrita("Interisleña — Vuelta a Tigre ⛵"),
+              "Horarios de LLEGADA a la Estación Fluvial de Tigre (temporada de invierno). "
+              "La lancha pasa por tu muelle un rato antes.", ""]
+    for destino, filas in grupos.items():
+        partes.append("🚤 " + negrita(destino))
+        for dias, horas in filas.items():
+            orden = sorted(horas, key=lambda x: [int(n) for n in x.split(' ')[0].split(':')])
+            partes.append(f"{dias}: {' / '.join(orden)}")
+        partes.append("")
+    partes.append("De la temporada de verano todavía no tenemos la vuelta: confirmá con Interisleña al "
+                  f"{d['lineas']['interislena']['telefono']}.")
+    return "\n".join(partes)
 
 
 if __name__ == '__main__':

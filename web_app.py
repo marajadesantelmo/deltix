@@ -25,7 +25,9 @@ from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, RADIO_MUELLE_M, BOTON_MI
                               aviso_precision, botones_radio,
                               pide_lanchas_cerca, proximas_lanchas, radio_en_texto,
                               texto_de_resultado, BOTON_IDA, BOTON_VUELTA, PREGUNTA_SENTIDO,
-                              boton_otro_sentido, sentido_del_boton)
+                              boton_otro_sentido, sentido_del_boton,
+                              proximas_lanchas_ampliando, resumen_para_registro,
+                              texto_vuelta_interislena)
 from mapa_lanchas import para_web as mapa_para_web
 from niveles_agua import ESCALA_PARA_LLM, frase
 from mareas_frescura import (aviso_tabla_vieja, aviso_png_viejo, leer_validez,
@@ -812,6 +814,8 @@ def _etiqueta_colectivas(c):
     if c.get('linea') == 'jilguero':
         return "Jilguero %s" % c['direccion']
     if c.get('linea') == 'interislena':
+        if c['direccion'] == 'vuelta':
+            return "Interisleña vuelta"      # la vuelta es una sola (invierno)
         return "Interisleña %s %s" % (c['direccion'], c.get('temporada', 'invierno'))
     return "Líneas Delta %s %s" % (c['direccion'],
                                    c.get('periodo', 'escolar').replace('_', ' '))
@@ -854,6 +858,8 @@ def _parsear_colectivas(text):
     if any(k in text for k in KEYWORDS_NORM["jilguero"]):
         return {'linea': 'jilguero', 'direccion': direccion}
     if any(k in text for k in KEYWORDS_NORM["interislena"]):
+        if direccion == 'vuelta':
+            return {'linea': 'interislena', 'direccion': 'vuelta'}
         if 'invierno' in text:
             return {'linea': 'interislena', 'direccion': direccion, 'temporada': 'invierno'}
         if 'verano' in text:
@@ -880,7 +886,7 @@ def _respuesta_colectivas(c):
 
     if c.get('museo'):
         return {"reply": texto_museo(), "images": [],
-                "quick_replies": ["📞 Interisleña: 4749-0900",
+                "quick_replies": [CHIP_LANCHAS_CERCA, "📞 Interisleña: 4749-0900",
                                   "💲 Tarifas", "✏️ Sugerí una modificación"]}
 
     linea, direccion = c['linea'], c['direccion']
@@ -889,7 +895,7 @@ def _respuesta_colectivas(c):
         return {
             "reply": f"Jilguero — {direccion.capitalize()} 🚢",
             "images": [f"/img/colectivas/jilguero_{direccion}.png"],
-            "quick_replies": ["💲 Tarifas", "✏️ Sugerí una modificación"],
+            "quick_replies": [CHIP_LANCHAS_CERCA, "💲 Tarifas", "✏️ Sugerí una modificación"],
             "note": _COL_NOTE
         }
 
@@ -901,42 +907,22 @@ def _respuesta_colectivas(c):
                 "reply": f"Interisleña — Ida — {temp_label} ⛵\nSalidas desde Tigre hacia las islas:",
                 "images": [f"/img/colectivas/interislena_ida_{temporada}.png"],
                 "quick_replies": [
-                    "¿Horarios de vuelta de Interisleña?",
+                    CHIP_LANCHAS_CERCA,
+                    "Interisleña vuelta",
                     "📞 Interisleña: 4749-0900",
                     "💲 Tarifas", "✏️ Sugerí una modificación"
                 ],
                 "note": _COL_NOTE
             }
-        # vuelta — respuesta textual con recorridos completos del PDF
+        # vuelta: las llegadas a Tigre de cada recorrido (invierno; de verano no hay
+        # vuelta publicada). Sale de horarios_lanchas.json, los mismos datos que usa
+        # el cálculo por muelle: antes era un texto copiado a mano que decía "Salidas"
+        # cuando son llegadas, y se mostraba igual si se había elegido verano.
         return {
-            "reply": (
-                f"Interisleña — Vuelta — {temp_label} ⛵\n"
-                "Salidas hacia Est. Fluvial Tigre, Muelle 2:\n\n"
-                "🚢 **Río Tigre, Luján, Sarmiento, Capitán hasta Paso del Toro**\n"
-                "L-V: 6:30 / 7:30 / 8:30 / 10:30 / 12:30 / 14:50 / 16:10 / 16:50 / 18:00 / 20:10\n"
-                "Sáb: 6:30 / 7:30 / 8:30 / 9:15 / 10:30 / 11:15 / 12:15 / 12:30 / 13:50 / 15:15 / 16:30 / 18:00 / 19:15 / 20:10\n"
-                "Dom: 7:30 / 9:15 / 10:30 / 11:15 / 12:15 / 12:30 / 13:50 / 15:15 / 16:30 / 18:00 / 19:15 / 20:10\n\n"
-                "🛥️ **Río Tigre, Luján, Sarmiento, Capitán, Paraná de las Palmas**\n"
-                "L-V: 6:30 / 8:30 / 10:30 / 12:30 / 15:00 / 16:50 / 18:00 / 20:00\n"
-                "Sáb: 6:30 / 8:30 / 10:30 / 12:00 / 16:30 / 17:30 / 18:00 / 19:20 / 20:00\n"
-                "Dom: 10:30 / 12:00 / 15:00 / 16:30 / 17:30 / 18:00 / 19:20 / 20:00\n\n"
-                "⛵ **Río Tigre, Luján, Sarmiento, Capitán, Arroyo Antequera**\n"
-                "L-V: 8:00 / 12:30 · Sáb: 8:00 / 11:30 / 18:30 · Dom: 18:00 / 19:30 / 20:00\n\n"
-                "🌿 **Río Tigre, Luján, Sarmiento, Espera hasta Cruz Colorada**\n"
-                "L-V: 7:00 / 12:00 / 18:00 · Sáb: 7:00 / 12:00 / 18:00 / 19:30 · Dom: 19:30\n\n"
-                "🌊 **Río Tigre, Luján, Sarmiento, Capitán, Arroyo Toro**\n"
-                "L-V: 7:30 / 18:00 · Sáb: 7:30 / 11:15 / 18:50 · Dom: 7:30 / 11:15\n\n"
-                "⬆️ **Río Tigre, Luján, Sarmiento, Capitán, Arroyo Rama Negra**\n"
-                "L-V: 7:30 / 18:00 · Sáb: 7:30 / 12:15 / 18:00 / 19:30 · Dom: 7:30 / 12:15 / 19:30\n\n"
-                "🛶 **Río Tigre, Luján, Sarmiento, Capitán, Paraná de las Palmas, Arroyo Felicaria**\n"
-                "L/Ma/V: 6:30 · L-V: 16:50 · Sáb: 6:30 / 12:00 / 16:30 / 20:00 · Dom: 12:00 / 16:30 / 20:00"
-            ),
+            "reply": texto_vuelta_interislena(),
             "images": [],
-            "quick_replies": [
-                "¿Horarios completos desde Paso del Toro?",
-                "¿Horarios completos desde Antequera?",
-                "💲 Tarifas", "✏️ Sugerí una modificación"
-            ],
+            "quick_replies": [CHIP_LANCHAS_CERCA, "📞 Interisleña: 4749-0900",
+                              "💲 Tarifas", "✏️ Sugerí una modificación"],
             "note": _COL_NOTE
         }
 
@@ -946,7 +932,7 @@ def _respuesta_colectivas(c):
     return {
         "reply": f"Líneas Delta — {direccion.capitalize()} — {label.capitalize()} 🛥️",
         "images": [f"/img/colectivas/lineas_delta_{direccion}_{periodo}.png"],
-        "quick_replies": ["💲 Tarifas", "✏️ Sugerí una modificación"],
+        "quick_replies": [CHIP_LANCHAS_CERCA, "💲 Tarifas", "✏️ Sugerí una modificación"],
         "note": _COL_NOTE
     }
 
@@ -1001,7 +987,7 @@ def handle_colectivas_flow(user_input):
                 session['col'] = {'step': 'temporada', 'linea': 'interislena'}
                 session.modified = True
                 return {"reply": "Interisleña ⛵ ¿Qué querés ver?", "images": [],
-                        "quick_replies": ["Invierno", "Verano", "Museo Sarmiento"]}
+                        "quick_replies": ["Invierno", "Verano", "Vuelta a Tigre", "Museo Sarmiento"]}
             if any(k in text for k in KEYWORDS_NORM["lineasdelta"]):
                 session['col'] = {'step': 'periodo', 'linea': 'lineasdelta'}
                 session.modified = True
@@ -1014,6 +1000,8 @@ def handle_colectivas_flow(user_input):
             # trae las dos direcciones.
             if 'museo' in text or 'sarmiento' in text:
                 return _respuesta_colectivas({'linea': 'interislena', 'museo': True})
+            if re.search(r'\bvuelta\b', text):
+                return _respuesta_colectivas({'linea': 'interislena', 'direccion': 'vuelta'})
             if 'invierno' in text:
                 session['col'] = {**col, 'step': 'direccion', 'temporada': 'invierno'}
                 session.modified = True
@@ -1038,20 +1026,39 @@ def handle_colectivas_flow(user_input):
                         "quick_replies": ["Ida", "Vuelta"]}
 
         elif step == 'direccion':
-            if 'ida' in text:
+            # Palabras enteras: con substring, "salida" contaba como 'ida'
+            if re.search(r'\bida\b', text):
                 direccion = 'ida'
-            elif 'vuelta' in text:
+            elif re.search(r'\bvuelta\b', text):
                 direccion = 'vuelta'
             else:
-                # Respuesta inválida — recordamos las opciones
-                return {"reply": "Por favor elegí una opción:", "images": [],
-                        "quick_replies": ["Ida", "Vuelta"]}
-
-            # El flujo ya junto linea, temporada o periodo en session['col']: la
-            # respuesta y el guardado de la ultima consulta viven en un solo lugar.
-            consulta = {k: v for k, v in col.items() if k != 'step'}
-            consulta['direccion'] = direccion
-            return _respuesta_colectivas(consulta)
+                direccion = None
+            if direccion is None:
+                # Si escribe otra cosa de lanchas ("colectivas", "Lanchas por titi", otra
+                # línea) o hace una pregunta, se sale del paso en vez de repetir "Por favor
+                # elegí una opción" (la gente quedaba trabada ahí, 3 veces en una semana).
+                _otra_cosa = (any(k in text for k in KEYWORDS_NORM["colectivas"])
+                              or any(k in text for k in KEYWORDS_NORM["jilguero"])
+                              or any(k in text for k in KEYWORDS_NORM["interislena"])
+                              or any(k in text for k in KEYWORDS_NORM["lineasdelta"])
+                              or re.search(r'\b(lanchas?|horarios?)\b', text))
+                if '?' in user_input or len(text.split()) > 2 and not _otra_cosa:
+                    session.pop('col', None)
+                    session.modified = True
+                    return None                   # pregunta: al LLM, con los horarios
+                if not _otra_cosa:
+                    # Respuesta inválida — recordamos las opciones
+                    return {"reply": "Por favor elegí una opción:", "images": [],
+                            "quick_replies": ["Ida", "Vuelta", "Volver a colectivas"]}
+                session.pop('col', None)
+                session.modified = True
+                col = None
+            else:
+                # El flujo ya junto linea, temporada o periodo en session['col']: la
+                # respuesta y el guardado de la ultima consulta viven en un solo lugar.
+                consulta = {k: v for k, v in col.items() if k != 'step'}
+                consulta['direccion'] = direccion
+                return _respuesta_colectivas(consulta)
 
     # ── Inicio del flujo desde cero ──
     if any(k in text for k in KEYWORDS_NORM["colectivas"]) and not _is_taxiflete(text):
@@ -1078,7 +1085,7 @@ def handle_colectivas_flow(user_input):
         session['col'] = {'step': 'temporada', 'linea': 'interislena'}
         session.modified = True
         return {"reply": "Interisleña ⛵ ¿Qué querés ver?", "images": [],
-                "quick_replies": ["Invierno", "Verano", "Museo Sarmiento"]}
+                "quick_replies": ["Invierno", "Verano", "Vuelta a Tigre", "Museo Sarmiento"]}
 
     if any(k in text for k in KEYWORDS_NORM["lineasdelta"]):
         session['col'] = {'step': 'periodo', 'linea': 'lineasdelta'}
@@ -1244,7 +1251,13 @@ def handle_lanchas_cerca(user_input, dispositivo):
     radio = _radio_pedido(dispositivo, '' if nombra_muelle else user_input, base)
     # Antes de calcular, la página pregunta para dónde va: se muestra solo ese sentido
     sentido = _sentido_pedido(dispositivo, user_input)
-    r = proximas_lanchas(lat, lon, momento=_momento_del_dispositivo(dispositivo), radio_m=radio, sentido=sentido)
+    # Desde un muelle, en el radio de partida, si no hay ningún recorrido se amplía
+    # solo (ver proximas_lanchas_ampliando). Si la persona eligió el radio, no.
+    calcular = proximas_lanchas_ampliando if (nombre_muelle and radio == base) else proximas_lanchas
+    r = calcular(lat, lon, momento=_momento_del_dispositivo(dispositivo), radio_m=radio, sentido=sentido)
+    radio = r['radio_m']
+    if r.get('ampliado_desde'):
+        base = radio            # "Volver a 200 m" no tendría nada
     reply = texto_de_resultado(r, muelle=nombre_muelle) + aviso_precision(precision)
     chips = boton_otro_sentido(sentido) + botones_radio(radio, r['rio'] is not None, base=base)
     if nombre_muelle:
@@ -1253,8 +1266,7 @@ def handle_lanchas_cerca(user_input, dispositivo):
         chips.append(CHIP_LANCHAS_ACTUALIZAR)
     desde = "muelle favorito · " if nombre_muelle else ""
     resp = {"reply": reply, "images": [], "quick_replies": chips + _CHIPS_FINALES_LANCHAS,
-            "registro": f"[lanchas cerca · {desde}{sentido or 'ida y vuelta'} · radio {radio} m · "
-                        f"{len(r['pasadas'])} lanchas]"}
+            "registro": f"[lanchas cerca · {desde}{sentido or 'ida y vuelta'} · {resumen_para_registro(r)}]"}
     # El mapa viaja con la respuesta y la página lo muestra solo si se toca "🗺️ Mapa";
     # si algo falla al dibujarlo, la respuesta sale igual. Desde un muelle no se marca
     # el centro: la página dibuja sus muelles encima.
