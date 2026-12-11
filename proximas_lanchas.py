@@ -27,6 +27,7 @@ Uso:
 
 import json
 import math
+import statistics
 import os
 import re
 import unicodedata
@@ -56,6 +57,75 @@ TOLERANCIA_DURACION = 1.15  # un punto más lejos que la duración del viaje no 
 # más tarde que el cartel, y sumaba lanchas que el cartel no tiene.
 MUSEO_SARMIENTO = (-34.3830, -58.5768)
 RADIO_MUSEO_M = 300
+
+
+# La vuelta de Cruz Colorada / Espera no figura en el cartel: de lunes a viernes
+# llega a Tigre 7:00 y 12:00 y ningún horario del cartel le corresponde. En el
+# Museo no se muestra. (La ida sí para: sus salidas 9:00, 15:00, 18:30 y 21:00
+# están todas en el cartel.)
+VUELTAS_SIN_PARADA_EN_MUSEO = ('Cruz Colorada',)
+
+# Para calibrar: el paso por el Museo que le corresponde a una llegada a Tigre es
+# el último del cartel entre estos minutos antes.
+_MUSEO_A_TIGRE_MIN = (25, 55)
+_calibracion = None
+
+
+def _minutos_hhmm(h):
+    hora, minuto = h.split(':')
+    return int(hora) * 60 + int(minuto)
+
+
+def _calibracion_museo():
+    """Cuánto tarda cada recorrido de Interisleña del Museo a Tigre según el cartel.
+
+    El cartel ("A TIGRE") es lo que la gente del lugar sabe que pasa, y vale de lunes
+    a viernes. A cada llegada a Tigre de lunes a viernes se le asigna su paso del
+    cartel. Devuelve:
+      'paso': {minuto de llegada: minuto de paso del cartel},
+      'viaje': {destino del recorrido: mediana de minutos Museo → Tigre},
+      'general': mediana de todos (40 min).
+    Con eso se corrigen los sábados, domingos y feriados (ver _paso_museo_finde).
+    """
+    global _calibracion
+    if _calibracion is None:
+        cartel = [_minutos_hhmm(h) for h in interislena_museo.A_TIGRE]
+        desde, hasta = _MUSEO_A_TIGRE_MIN
+        paso, viajes = {}, {}
+        for sv in _cargar()['horarios']['servicios']:
+            if sv['linea'] != 'interislena' or sv['sentido'] != 'vuelta':
+                continue
+            dias = ATAJOS_DIAS[sv['dias']] if isinstance(sv['dias'], str) else sv['dias']
+            if not set(dias) & set(DIAS[:5]):
+                continue
+            for h in sv.get('horas') or []:
+                llegada = _minutos_hhmm(h)
+                candidatos = [c for c in cartel if desde <= llegada - c <= hasta]
+                if candidatos:
+                    paso[llegada] = max(candidatos)
+                    viajes.setdefault(sv['destino'], []).append(llegada - max(candidatos))
+        todos = [v for lista in viajes.values() for v in lista]
+        _calibracion = {'paso': paso,
+                        'viaje': {k: statistics.median(v) for k, v in viajes.items()},
+                        'general': statistics.median(todos) if todos else interislena_museo.VIAJE_MINUTOS}
+    return _calibracion
+
+
+def _paso_museo_finde(fecha, hora_terminal, destinos):
+    """Paso por el Museo de una vuelta de fin de semana o feriado, calibrado con el
+    cartel: si llega a Tigre a la misma hora que una de lunes a viernes, el paso es el
+    del cartel; si no, la llegada menos lo que tardan esos recorridos según el cartel.
+
+    destinos: todos los recorridos que llegan a Tigre a esa hora ese día. Llegan en la
+    misma lancha, así que se usa una sola demora (la mediana) y salen juntos.
+    """
+    c = _calibracion_museo()
+    llegada = hora_terminal.hour * 60 + hora_terminal.minute
+    minuto = c['paso'].get(llegada)
+    if minuto is not None:
+        return datetime(fecha.year, fecha.month, fecha.day) + timedelta(minutes=minuto)
+    viajes = [c['viaje'][d] for d in destinos if d in c['viaje']] or [c['general']]
+    return hora_terminal - timedelta(minutes=round(statistics.median(viajes)))
 
 
 def _rige_cartel_museo(codigo_dia):
@@ -260,11 +330,21 @@ def proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M, horizo
         fecha = momento.date() + timedelta(days=dias_despues)
         codigo = tipo_de_dia(fecha)['codigo']
         temps = temporadas(fecha)
+        # Recorridos de Interisleña que llegan a Tigre a cada hora (para el Museo)
+        llegan = {}
+        for sv in d['horarios']['servicios']:
+            if (sv['linea'] == 'interislena' and sv['sentido'] == 'vuelta' and _corre(sv, codigo, temps)
+                    and not any(x in sv['destino'] for x in VUELTAS_SIN_PARADA_EN_MUSEO)):
+                for h in sv.get('horas') or []:
+                    llegan.setdefault(h, []).append(sv['destino'])
         for s in d['horarios']['servicios']:
             if not _corre(s, codigo, temps) or (sentido and s['sentido'] != sentido):
                 continue
-            if en_museo and s['linea'] == 'interislena' and _rige_cartel_museo(codigo):
+            museo = en_museo and s['linea'] == 'interislena'
+            if museo and _rige_cartel_museo(codigo):
                 continue            # en el Museo manda el cartel (ver _pasadas_museo)
+            if museo and s['sentido'] == 'vuelta' and any(x in s['destino'] for x in VUELTAS_SIN_PARADA_EN_MUSEO):
+                continue
             linea = d['horarios']['lineas'][s['linea']]
             cerca = cercanos.get(_clave(linea['terminal'], s))
             if not cerca:
@@ -283,6 +363,8 @@ def proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M, horizo
                     hora_terminal = _hora(fecha, hhmm) if hhmm else salida + timedelta(minutes=s['duracion'])
                     duracion = (hora_terminal - salida).total_seconds() / 60 if salida else s['duracion']
                     paso = hora_terminal - timedelta(minutes=viaje)
+                    if museo:       # fin de semana en el Museo: calibrado con el cartel
+                        paso = _paso_museo_finde(fecha, hora_terminal, llegan.get(hhmm) or [s['destino']])
                 if viaje > duracion * TOLERANCIA_DURACION + 5:
                     continue        # el punto queda más allá de donde llega esta lancha
                 margen = 5 * round((5 + 0.15 * viaje) / 5)
@@ -312,6 +394,9 @@ def proximas_lanchas(lat, lon, momento=None, cantidad=6, radio_m=RADIO_M, horizo
     if any(p.get('cartel_museo') for p in resultado['pasadas']):
         resultado['avisos'] = [a for a in resultado['avisos'] if 'Interisleña' not in a]
         resultado['avisos'].insert(0, 'Interisleña: horarios del cartel del muelle del Museo Sarmiento.')
+    elif en_museo and any(p['linea'] == 'interislena' and p['sentido'] == 'vuelta' for p in resultado['pasadas']):
+        resultado['avisos'].insert(0, 'Interisleña hacia Tigre: horas de paso corregidas con el cartel '
+                                      'del Museo de lunes a viernes.')
     return resultado
 
 

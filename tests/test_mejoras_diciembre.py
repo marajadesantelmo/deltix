@@ -96,6 +96,39 @@ class CartelDelMuseo(unittest.TestCase):
         self.assertGreaterEqual(self.interislena(domingo)[0]['hora'].hour, 6)
         self.assertNotEqual(f"{self.interislena(domingo)[0]['hora']:%H:%M}", "05:50")
 
+    def pasos_finde(self, momento):
+        r = proximas_lanchas(*MUSEO, radio_m=200, sentido='vuelta', cantidad=80, momento=momento,
+                             horizonte_horas=18)
+        return {f"{p['hora_terminal']:%H:%M}": f"{p['hora']:%H:%M}" for p in self.interislena(r)
+                if p['hora'].day == momento.day}, r
+
+    def test_finde_calibrado_con_el_cartel(self):
+        sabado, r = self.pasos_finde(datetime(2026, 12, 12, 4, 0))
+        # Misma llegada que de lunes a viernes: el paso del cartel
+        self.assertEqual(sabado['10:30'], '09:45')
+        self.assertEqual(sabado['18:00'], '17:30')
+        # Llegada que solo existe el fin de semana: menos lo que tarda según el cartel
+        self.assertEqual(sabado['09:15'], '08:35')
+        self.assertEqual(sabado['13:50'], '13:10')
+        self.assertIn('corregidas con el cartel', r['avisos'][0])
+        domingo, _ = self.pasos_finde(datetime(2026, 12, 13, 4, 0))
+        self.assertEqual(min(domingo.values()), '06:50')       # no 5:50
+        self.assertEqual(domingo['15:00'], '14:20')
+
+    def test_una_lancha_por_llegada(self):
+        # 11:15 del sábado: Paso del Toro y Arroyo Toro llegan juntos, salen una vez
+        r = proximas_lanchas(*MUSEO, radio_m=200, sentido='vuelta', cantidad=80,
+                             momento=datetime(2026, 12, 12, 4, 0), horizonte_horas=18)
+        llegadas = [f"{p['hora_terminal']:%H:%M}" for p in self.interislena(r) if p['hora'].day == 12]
+        self.assertEqual(llegadas.count('11:15'), 1)
+
+    def test_cruz_colorada_no_vuelve_por_el_museo(self):
+        sabado, _ = self.pasos_finde(datetime(2026, 12, 12, 4, 0))
+        self.assertNotIn('07:00', sabado)           # solo Cruz Colorada llega a esa hora
+        r = proximas_lanchas(*MUSEO, radio_m=200, sentido='vuelta', cantidad=80,
+                             momento=datetime(2026, 12, 12, 4, 0), horizonte_horas=18)
+        self.assertFalse(any('Cruz Colorada' in d for p in self.interislena(r) for d in p['destinos']))
+
     def test_lejos_del_museo_sigue_la_estimacion(self):
         lejos = (-34.3913, -58.5783)     # Río Sarmiento, más cerca de Tigre
         r = proximas_lanchas(*lejos, radio_m=600, momento=datetime(2026, 12, 1, 9, 0))
