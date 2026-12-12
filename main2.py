@@ -395,7 +395,7 @@ NIVEL_AGUA_FRASES = [
     'va a subir', 'va a bajar', 'va a crecer', 'empieza a subir',
     'empezar a subir', 'esta subiendo', 'esta bajando', 'sigue subiendo',
     'sigue bajando', 'sube el agua', 'baja el agua', 'sube el rio',
-    'baja el rio', 'cuando sube', 'cuando baja', 'agua alta', 'agua baja',
+    'baja el rio', 'cuando sube', 'cuando baja', 'agua alta', 'agua baja', 'agua normal',
     'el agua esta', 'esta alta', 'esta baja', 'estara alta', 'estara baja',
     'como esta el agua', 'como va a estar el agua', 'como estara el agua',
     'va a estar el agua', 'nivel del agua', 'nivel del rio',
@@ -410,7 +410,7 @@ NIVEL_AGUA_RE = re.compile(r'(?i)\b(%s)' % '|'.join(_flexible(f) for f in NIVEL_
 NIVEL_AGUA_ADJ_RE = re.compile(
     r'(?i)(?=.*\b(agua|r[ií]o|marea)\b)'
     r'.*\b(est[aá]|estar[aá]|va a estar|queda|anda)\b'
-    r'.*\b(alta|alto|baja|bajo|subiendo|bajando|creciendo)\b')
+    r'.*\b(alta|alto|baja|bajo|normal|subiendo|bajando|creciendo)\b')
 
 # Lo que la tabla no cubre: trae solo las dos mareas que vienen, asi que un
 # pronostico para otro dia tiene que seguir yendo al LLM. "hoy", "ahora",

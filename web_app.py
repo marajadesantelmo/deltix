@@ -184,7 +184,7 @@ KEYWORDS = {
                     'esta bajando', 'está bajando', 'sigue bajando', 'sigue subiendo',
                     'sube el agua', 'baja el agua', 'sube el rio', 'sube el río',
                     'cuando sube', 'cuándo sube', 'cuando baja', 'cuándo baja',
-                    'va a crecer', 'agua baja', 'agua alta', 'el agua esta', 'el agua está',
+                    'va a crecer', 'agua baja', 'agua alta', 'agua normal', 'el agua esta', 'el agua está',
                     'esta baja', 'está baja', 'esta alta', 'está alta',
                     'como va a estar el agua', 'cómo va a estar el agua',
                     'como esta el agua', 'cómo está el agua', 'como estara el agua',
@@ -340,7 +340,7 @@ _OTRO_DIA = ['manana', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes',
 _AGUA_NIVEL_RE = re.compile(
     r'(?=.*\b(agua|rio|marea)\b)'
     r'.*\b(esta|estara|va a estar|queda|anda)\b'
-    r'.*\b(alta|alto|baja|bajo|subiendo|bajando|creciendo)\b')
+    r'.*\b(alta|alto|baja|bajo|normal|subiendo|bajando|creciendo)\b')
 
 # Intencion de "nivel / estado del agua" para decidir si cargar la tabla de mareas
 # al contexto del LLM. Va como regex y no como lista de keywords porque las listas
