@@ -486,15 +486,17 @@ def texto(referencia=None, html=False, markdown=False):
         return "**%s**" % s if markdown else s
 
     # Solo la lista por dia: el grafico ya muestra la curva y cada renglon trae su
-    # banda (agua baja / normal / alta), que es la referencia.
+    # banda: el color, y la aclaracion escrita si no es normal.
     out = []
     dia_actual = None
     for c, n in lista:
         if c.date() != dia_actual:
             dia_actual = c.date()
             out.append("📅 " + negrita(fmt_dia(c).capitalize()))
-        etiqueta = frase(n)
-        icono = ICONOS.get(clasificar(n), "▫️")
+        banda = clasificar(n)
+        # El verde ya dice "normal": solo se aclara cuando el agua no lo esta.
+        etiqueta = "" if banda == "normal" else frase(n)
+        icono = ICONOS.get(banda, "▫️")
         out.append("%s %s · %s m%s" % (icono, fmt_hs(c), negrita(fmt_num(n)),
                                        (" · " + etiqueta) if etiqueta else ""))
     return "\n".join(out)

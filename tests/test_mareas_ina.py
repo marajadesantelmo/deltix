@@ -118,7 +118,8 @@ class Texto(ConDatosFalsos):
     def test_texto_con_referencia_baja_normal_alta(self):
         self.poner([1.44, 0.8, 2.6, 3.2, 0.3])
         t = m.texto(self.ref)
-        self.assertIn("1,44 m · agua normal", t)
+        self.assertIn("1,44 m\n", t + "\n")          # normal: sin aclaracion, alcanza el verde
+        self.assertNotIn("agua normal", t)
         self.assertIn("0,8 m · agua baja", t)
         self.assertIn("2,6 m · agua alta", t)
         self.assertIn("3,2 m · agua muy alta", t)
@@ -128,12 +129,12 @@ class Texto(ConDatosFalsos):
         self.poner([1.44, 1.03, 1.8, 1.03, 1.29])
         self.assertEqual(m.texto(self.ref), "\n".join([
             "📅 Lun 21/12",
-            "🟢 18 hs · 1,44 m · agua normal",
+            "🟢 18 hs · 1,44 m",
             "📅 Mar 22/12",
-            "🟢 00 hs · 1,03 m · agua normal",
-            "🟢 06 hs · 1,8 m · agua normal",
-            "🟢 12 hs · 1,03 m · agua normal",
-            "🟢 18 hs · 1,29 m · agua normal"]))
+            "🟢 00 hs · 1,03 m",
+            "🟢 06 hs · 1,8 m",
+            "🟢 12 hs · 1,03 m",
+            "🟢 18 hs · 1,29 m"]))
 
     def test_formatos(self):
         self.poner([1.44, 1.0, 1.2])
