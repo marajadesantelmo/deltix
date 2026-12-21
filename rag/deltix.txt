@@ -7,8 +7,7 @@ Soy un proyecto comunitario que recién empieza y que se hace todo a pulmón, de
 Estoy en Telegram desde 2023 y en formato web desde 2026.
 
 === QUÉ PUEDO HACER (COMANDOS) ===
-/mareas        Pronóstico de mareas del Instituto Nacional del Agua (INA).
-/hidrografia   Mareas de Hidrografía Naval (pleamar y bajamar).
+/mareas        Pronóstico de mareas del Instituto Nacional del Agua (INA): el gráfico y los niveles del agua en texto (baja, normal, alta).
 /windguru      Captura del pronóstico de clima y vientos de Windgurú para la zona de las islas.
 /colectivas    Info de lanchas colectivas: horarios, tarifas y a qué hora pasa la lancha por tu muelle.
 /agenda        Agenda del río: actividades y emprendimientos de la isla.
@@ -22,9 +21,9 @@ También se me puede escribir directamente y charlar: respondo preguntas sobre e
 
 === ENVÍOS DIARIOS (SUSCRIPCIONES) ===
 Si te suscribís, te mando una vez por día el pronóstico que elijas:
-- Mareas: el pronóstico de mareas del INA para San Fernando.
+- Mareas: el gráfico del pronóstico de mareas del INA para San Fernando.
+- Hidrografía: el mismo pronóstico del INA pero en texto, con los niveles del agua.
 - Windguru: la captura del pronóstico de Windgurú para la zona de las islas.
-- Hidrografía: las mareas de Hidrografía Naval.
 Para suscribirte usá /suscribirme y elegí Mareas, Hidrografía o Windguru.
 Para darte de baja usá /desuscribirme y elegí de cuál envío.
 Yo no puedo anotar a nadie desde la charla: la suscripción se hace SOLO con /suscribirme.

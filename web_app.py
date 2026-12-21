@@ -29,10 +29,11 @@ from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, RADIO_MUELLE_M, BOTON_MI
                               proximas_lanchas_ampliando, resumen_para_registro,
                               texto_vuelta_interislena)
 from mapa_lanchas import para_web as mapa_para_web
-from niveles_agua import ESCALA_PARA_LLM, frase
-from mareas_frescura import (aviso_tabla_vieja, aviso_png_viejo, leer_validez,
+from niveles_agua import ESCALA_PARA_LLM
+from mareas_frescura import (aviso_tabla_vieja, aviso_png_viejo,
                              instruccion_para_llm)
 import estado_marea
+import mareas_ina
 from prompt_deltix import prompt_web
 
 try:
@@ -125,7 +126,7 @@ print(f"[deltix] IA: {LLM_BASE_URL} · modelo {LLM_MODEL}"
       + (f" · razonamiento {LLM_REASONING_EFFORT}" if LLM_REASONING_EFFORT else ""), flush=True)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# Mareas, Windgurú, Hidrografía y clima publicados en otro lado (ver datos_remotos.py).
+# Mareas, Windgurú y clima publicados en otro lado (ver datos_remotos.py).
 # Sin la variable DATOS_REMOTOS_URL no hace nada.
 import datos_remotos
 datos_remotos.iniciar(BASE_DIR)
@@ -178,7 +179,7 @@ KEYWORDS = {
                     'subio el rio', 'subió el río', 'bajo el río', 'bajo el rio',
                     'rio alto', 'río alto', 'crecida del rio', 'crecida del río'],
     # Preguntas interpretativas de nivel del agua — NO disparan respuesta directa,
-    # van al LLM con la tabla de hidrografía + hora actual para una respuesta conversacional
+    # van al LLM con la tabla de niveles del INA + hora actual para una respuesta conversacional
     "nivelrio":    ['va a subir', 'va a bajar', 'empezar a subir', 'empieza a subir',
                     'va a empezar a subir', 'esta subiendo', 'está subiendo',
                     'esta bajando', 'está bajando', 'sigue bajando', 'sigue subiendo',
@@ -308,9 +309,9 @@ def _es_click_de_chip(text, temporal=_CHIP_TEMPORAL, question=_CHIP_QUESTION,
             and not any(q in text for q in question))
 
 
-# San Fernando: la tabla de Hidrografia es justamente la de esa estacion, asi que
-# cuando el usuario la nombra y pregunta por marea o altura, la respuesta fija lo
-# contesta entero (hora, altura y banda de las dos mareas). Esto esquiva el filtro
+# San Fernando: la tabla del INA es justamente la de esa estacion, asi que cuando el
+# usuario la nombra y pregunta por marea o altura, la respuesta fija lo contesta
+# entero (grafico y niveles con su banda). Esto esquiva el filtro
 # de chip a proposito: estas preguntas vienen escritas a mano ("mareas hoy san
 # fernando", "hora y altura pleamar san fernando", "evolucion marea hoy en san
 # fernando") y caian al LLM, que tenia la misma tabla en el contexto pero podia
@@ -324,10 +325,10 @@ def _pide_san_fernando(text):
     return 'san fernando' in text and bool(_SAN_FERNANDO_AGUA_RE.search(text))
 
 
-# Marcadores de un dia que no es hoy. La tabla de Hidrografia trae la proxima
-# pleamar y la proxima bajamar, no un pronostico, asi que "¿como va a estar el agua
-# el sabado?" no se puede contestar con ella y sigue yendo al LLM. 'hoy', 'ahora',
-# 'tarde' y 'noche' NO entran: esos si caen dentro de las dos mareas que hay.
+# Marcadores de un dia que no es hoy. La respuesta fija dice hacia donde va el agua
+# en las proximas horas, asi que "¿como va a estar el agua el sabado?" sigue yendo
+# al LLM, que tiene la tabla completa (unos 3 dias). 'hoy', 'ahora', 'tarde' y
+# 'noche' NO entran: esos si los contesta la respuesta fija.
 _OTRO_DIA = ['manana', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes',
              'sabado', 'domingo', 'semana', 'proximo', 'proxima', 'finde',
              'feriado', 'mes', 'dias']
@@ -401,50 +402,19 @@ def load_weather_data():
         return None
 
 
-def load_tides_text():
-    try:
-        with open(os.path.join(BASE_DIR, "table_data.txt"), 'r', encoding='utf-8') as f:
-            return f.read()
-    except Exception:
-        return ""
-
-
-def load_validity_text():
-    try:
-        with open(os.path.join(BASE_DIR, "validity.txt"), 'r', encoding='utf-8') as f:
-            text = f.read().strip()
-        return text.lower() if text else ""
-    except Exception:
-        return ""
-
-
-def format_hidrografia():
-    try:
-        with open(os.path.join(BASE_DIR, "table_data.txt"), 'r', encoding='utf-8') as f:
-            lines = f.readlines()
-        if not lines:
-            return "No hay datos de hidrografía en este momento."
-        msg = "📊 PRONÓSTICO DE MAREAS — HIDROGRAFÍA NAVAL\n\n"
-        if lines:
-            msg += f"🚢 {lines[0].strip()}\n\n"
-        for line in lines[2:]:
-            data = line.strip().split('\t')
-            if len(data) >= 4:
-                tide_type, time_, height, date = data[0], data[1], data[2], data[3]
-                # Hidrografia manda '---' cuando no hay dato para esa marea; mostrar
-                # "PLEAMAR: --- hs — --- m (---)" no le sirve a nadie.
-                if time_.strip().strip('-') == '':
-                    continue
-                emoji = "🌊" if tide_type.upper() == "PLEAMAR" else "⬇️"
-                _nivel = frase(height)
-                _nivel = f" — {_nivel}" if _nivel else ""
-                msg += f"{emoji} {tide_type}: {time_} hs — {height} m{_nivel} ({date})\n"
-        aviso = aviso_tabla_vieja()
-        if aviso:
-            msg += "\n" + aviso
-        return msg
-    except Exception:
-        return "No se pudo cargar la información de hidrografía."
+def respuesta_mareas():
+    """Lo que se contesta cuando piden las mareas: el grafico del INA y, debajo, los
+    niveles de la tabla que el INA dibuja al costado (ver mareas_ina.py), con la
+    referencia baja/normal/alta. Si la tabla no se pudo leer, queda el grafico solo."""
+    texto = mareas_ina.texto(markdown=True)
+    resp = {"reply": texto or "Acá tenés el pronóstico de mareas del INA 🌊",
+            "images": ["/img/marea.png"],
+            "quick_replies": ["🌤️ Clima", "🌬️ WindGurú", "⛵ Colectivas"],
+            "type": "mareas"}
+    notas = [n for n in (aviso_tabla_vieja(), aviso_png_viejo()) if n]
+    if notas:
+        resp["note"] = " ".join(notas)
+    return resp
 
 
 def build_llm_context(user_input):
@@ -469,27 +439,12 @@ def build_llm_context(user_input):
                     or bool(AGUA_CTX_RE.search(text)))
     _nav_intent = bool(NAV_ADVICE_RE.search(text))
     if _agua_intent or _nav_intent:
-        tides = load_tides_text()
-        if tides:
-            _ahora_txt = ahora().strftime("%d/%m/%Y a las %H:%M hs")
-            context.append(
-                f"Datos de mareas para San Fernando (Hidrografía Naval). Hora actual: {_ahora_txt}. "
-                "PLEAMAR = marea alta: el agua sube hasta esa hora; después empieza a bajar. "
-                "BAJAMAR = marea baja: el agua baja hasta esa hora; después empieza a subir. "
-                "Compará la hora actual con esta tabla para decir si el agua está subiendo o bajando "
-                "ahora y a qué hora será la próxima pleamar o bajamar. No inventes alturas ni horarios "
-                "que no estén en la tabla:\n" + tides
-            )
-            context.append(ESCALA_PARA_LLM)
-            # La ventana de validez y la correccion del SHN son parte del
-            # pronostico: sin esto el LLM da las alturas sin saber que estan
-            # corregidas ni hasta cuando valen.
-            _validez = leer_validez()
-            if _validez:
-                context.append("Vigencia y corrección del pronóstico: " + _validez)
-            _aviso_llm = instruccion_para_llm()
-            if _aviso_llm:
-                context.append(_aviso_llm)
+        # El "RAG" de mareas: la tabla del grafico del INA ya leida a texto.
+        context.append(mareas_ina.contexto_llm())
+        context.append(ESCALA_PARA_LLM)
+        _aviso_llm = instruccion_para_llm()
+        if _aviso_llm:
+            context.append(_aviso_llm)
     if any(k in text for k in KEYWORDS_NORM["emergencias"]):
         context.append(load_rag_file("emergencias.txt"))
         # 'policia' ya es keyword de emergencias, pero policia.txt no lo leia nadie.
@@ -627,7 +582,7 @@ BYE_REPLIES = [
     "¡Hasta la próxima! Que estés bien 🌿",
 ]
 
-GREETING_CHIPS = ["📈 Mareas INA", "⚓️ Mareas Hidrografía", "⛵ Colectivas", "🛒 Almaceneras", "🗓️ Agenda del Río", "🌤️ Clima"]
+GREETING_CHIPS = ["🌊 Mareas", "⛵ Colectivas", "🛒 Almaceneras", "🗓️ Agenda del Río", "🌤️ Clima"]
 
 
 def handle_social_flow(user_input):
@@ -1388,53 +1343,38 @@ def detect_quick_response(user_input):
                 )
             else:
                 _reply = "No tengo datos de clima disponibles en este momento. Intentá de nuevo en unos minutos."
-            return {"reply": _reply, "images": [], "quick_replies": ["📈 Mareas INA", "🌬️ WindGurú"], "type": "clima"}
+            return {"reply": _reply, "images": [], "quick_replies": ["🌊 Mareas", "🌬️ WindGurú"], "type": "clima"}
         # else: pregunta natural ("¿Va a hacer calor mañana?") → cae al LLM con contexto
 
     if ((any(k in text for k in KEYWORDS_NORM["hidrografia"]) and _es_click_de_chip(text))
             or _pide_san_fernando(text)):
-        validity = load_validity_text()
-        resp = {"reply": format_hidrografia(), "images": [],
-                "quick_replies": ["📈 Mareas INA", "🌤️ Clima", "🌬️ WindGurú"],
-                "type": "hidrografia"}
-        if validity:
-            resp["note"] = validity
-        return resp
+        return respuesta_mareas()
 
     # Tendencia del agua ("¿está subiendo?", "¿está alta el agua ahora?", "¿cuándo
-    # empieza a bajar?"): se contesta con la misma tabla de Hidrografía, que ya trae
-    # la próxima pleamar y la próxima bajamar. Antes iba al LLM con la tabla en el
-    # contexto: misma fuente, pero podía leerla mal, y son las preguntas que más se
-    # repiten en el log. Si la tabla no da para contestar —vencida, sin filas, o con
-    # sus dos mareas ya pasadas— estado_marea devuelve vacío y seguimos al LLM, como
-    # antes. Las preguntas por otro día tampoco se contestan acá: la tabla tiene dos
-    # eventos, no un pronóstico.
+    # empieza a bajar?"): se contesta con la tabla de niveles del INA (un punto cada
+    # 6 horas). Antes iba al LLM con la tabla en el contexto: misma fuente, pero podía
+    # leerla mal, y son las preguntas que más se repiten en el log. Si la tabla no da
+    # para contestar —vencida, sin datos, o sin puntos por delante— estado_marea
+    # devuelve vacío y seguimos al LLM, como antes. Las preguntas por otro día
+    # tampoco se contestan acá: van al LLM, que tiene los 3 días.
     if ((any(k in text for k in KEYWORDS_NORM["nivelrio"]) or _AGUA_NIVEL_RE.search(text))
             and not any(d in text for d in _OTRO_DIA)):
         _estado = estado_marea.resumen()
         if _estado:
             return {"reply": _estado, "images": [],
-                    "quick_replies": ["⚓️ Mareas Hidrografía", "📈 Mareas INA", "🌤️ Clima"],
-                    "type": "hidrografia"}
+                    "quick_replies": ["🌊 Mareas", "🌤️ Clima", "🌬️ WindGurú"],
+                    "type": "mareas"}
 
-    # else de hidrografia: pregunta natural → cae al LLM con la tabla en el contexto
     if (any(k in text for k in KEYWORDS_NORM["tides"])
             and not any(k in text for k in KEYWORDS_NORM["fletesmareaexpress"])
             and _es_click_de_chip(text)):
-        _resp = {"reply": "Acá tenés el pronóstico de mareas del INA 🌊",
-                 "images": ["/img/marea.png"],
-                 "quick_replies": ["⚓️ Mareas Hidrografía", "🌤️ Clima", "🌬️ WindGurú"],
-                 "type": "mareas"}
-        _aviso_png = aviso_png_viejo()
-        if _aviso_png:
-            _resp["note"] = _aviso_png
-        return _resp
+        return respuesta_mareas()
 
     # else de mareas: pregunta natural → cae al LLM con la tabla en el contexto
     if any(k in text for k in KEYWORDS_NORM["windguru"]):
         return {"reply": "Pronóstico de WindGurú para las islas ☁️",
                 "images": ["/img/windguru.png"],
-                "quick_replies": ["📈 Mareas INA", "🌤️ Clima"], "type": "windguru"}
+                "quick_replies": ["🌊 Mareas", "🌤️ Clima"], "type": "windguru"}
 
     if any(k in text for k in KEYWORDS_NORM["amanita"]):
         return {

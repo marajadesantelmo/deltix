@@ -5,3 +5,5 @@ flask-limiter
 openai
 requests
 gunicorn
+numpy
+Pillow

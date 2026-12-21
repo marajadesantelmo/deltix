@@ -33,8 +33,8 @@ from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, VIGENCIA_UBICACION_MIN, 
 from mapa_lanchas import png as mapa_png
 import muelles_telegram as muelles_db
 from hora_local import ahora
-from niveles_agua import frase
-from mareas_frescura import aviso_tabla_vieja, aviso_png_viejo, leer_validez
+import mareas_ina
+from mareas_frescura import aviso_tabla_vieja, aviso_png_viejo
 
 # Defino paths segun donde se ejecute el bot
 if os.path.exists('/home/facundol/deltix/'):
@@ -65,7 +65,6 @@ lineas_delta_vuelta_no_escolar_path = base_path + 'colectivas/lineas_delta_vuelt
 lineas_delta_vuelta_escolar_path = base_path + 'colectivas/lineas_delta_vuelta_escolar.png'
 carpinchix_trabajando_path = base_path + 'carpinchix_trabajando.png'
 almaceneras_path = base_path + 'rag/almaceneras.txt'
-mareas_hidrografia_path = base_path + 'table_data.txt'
 amanita_path = base_path + 'actividades_productos/amanita.png'
 alfareria_path = base_path + 'actividades_productos/alfareria.png'
 labusqueda_path = base_path + 'actividades_productos/labusqueda.png'    
@@ -109,8 +108,7 @@ def generate_main_menu():
     (quién es Deltix, qué envíos hace, quién lo hizo) lo responde la IA con
     rag/deltix.txt.
     '''
-    return ("- <b>/mareas </b>   <i> pronóstico de mareas INA ⚓</i>\n"
-            "- <b>/hidrografia </b>   <i> mareas hidrografia</i>\n"
+    return ("- <b>/mareas </b>   <i> pronóstico de mareas del INA: gráfico y niveles ⚓</i>\n"
             "- <b>/windguru </b>   <i> clima y vientos por windgurú</i>\n"
             "- <b>/colectivas </b>   <i> info de lanchas colectivas 🕑</i>\n"
             "- <b>/agenda </b>   <i> agenda del río 🌿</i>\n"
@@ -120,7 +118,7 @@ def generate_main_menu():
             "- <b>/desuscribirme </b>   <i> darte de baja de mis envíos 🦉</i>\n"
             "- <b>/colaborar </b>   <i> hacer sugerencias o aportar</i>\n")
 
-main_menu_keyboard = ReplyKeyboardMarkup([["/windguru", "/mareas", "/hidrografia"],
+main_menu_keyboard = ReplyKeyboardMarkup([["/windguru", "/mareas", "/agenda"],
                                           ["/colectivas", "/almaceneras", "/memes"],
                                           ["/colaborar", "/suscribirme", "/desuscribirme"]])
 
@@ -666,9 +664,16 @@ async def mareas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             await context.tracked_reply(f"Ya te busco el informe del INA {update.effective_user.first_name}")
             await context.tracked_photo(chat_id, open(carpinchix_trabajando_path, "rb"))
             time.sleep(3)
-        # await context.tracked_reply("No estoy enviando reporte de mareas :( El INA no está publicando su pronóstico debido a los recortes de personal en el estado")
         await context.tracked_reply("Acá tenés el informe de mareas")
         await context.tracked_photo(chat_id, open(marea_image_path, "rb"))
+        # El gráfico trae la curva; el texto, los niveles de la tabla que el INA
+        # dibuja al costado (ver mareas_ina.py), con la referencia baja/normal/alta.
+        _texto = mareas_ina.texto(html=True)
+        if _texto:
+            await context.tracked_reply(_texto, parse_mode='HTML')
+        _aviso_tabla = aviso_tabla_vieja()
+        if _aviso_tabla:
+            await context.tracked_reply(_aviso_tabla)
         _aviso_png = aviso_png_viejo()
         if _aviso_png:
             await context.tracked_reply("⚠️ Ojo: " + _aviso_png)
@@ -719,7 +724,7 @@ async def hidrografia_suscribir_directo(update: Update, context: ContextTypes.DE
     #Chequeo si ya está suscrito
     user_id = update.message.from_user.id
     if user_id in subscribers_hidrografia['User ID'].values:
-        await context.tracked_reply("Me parece que ya estabas suscriptx vos! Igual te voy a estar enviando los pronósticos de Hidrografía Naval todos los días")
+        await context.tracked_reply("Me parece que ya estabas suscriptx vos! Igual te voy a estar enviando el pronóstico de mareas en texto todos los días")
     #Si no está suscrito lo subo a la lista
     else:
         user_info = {"User ID": [update.message.from_user.id],
@@ -729,7 +734,7 @@ async def hidrografia_suscribir_directo(update: Update, context: ContextTypes.DE
         user_df = pd.DataFrame(user_info)
         subscribers_hidrografia = pd.concat([subscribers_hidrografia, user_df], ignore_index=True)
         subscribers_hidrografia.to_csv(subscribers_hidrografia_path, index=False)
-        await context.tracked_reply("¡Gracias por suscribirte! Voy a intentar mandarte el pronóstico de mareas de Hidrografía Naval una vez al día.")
+        await context.tracked_reply("¡Gracias por suscribirte! Voy a intentar mandarte el pronóstico de mareas en texto (con los niveles del agua) una vez al día.")
     return ConversationHandler.END
 
 async def mareas_suscribir_directo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -915,9 +920,9 @@ async def answer_desuscribir(update: Update, context: ContextTypes.DEFAULT_TYPE)
         if user_id in subscribers_hidrografia['User ID'].values:
             subscribers_hidrografia = subscribers_hidrografia[~subscribers_hidrografia['User ID'].eq(user_id)]
             subscribers_hidrografia.to_csv(subscribers_hidrografia_path, index=False)
-            await context.tracked_reply("Te has desuscrito con éxito del pronóstico de Hidrografía Naval. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
+            await context.tracked_reply("Te has desuscrito con éxito del pronóstico de mareas en texto (Hidrografía). Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
         else:
-            await context.tracked_reply("No estabas suscrito previamente al pronóstico de Hidrografía Naval. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
+            await context.tracked_reply("No estabas suscrito previamente al pronóstico de mareas en texto (Hidrografía). Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
     else:
         await context.tracked_reply("No comprendí tu elección. Por favor, selecciona 'Mareas', 'Windguru' o 'Hidrografía' para desuscribirte.")
         return ANSWER_desuscribir
@@ -1946,7 +1951,10 @@ async def suscribirme(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
     Permite al usuario elegir a qué suscribirse: mareas, hidrografia o windguru
     '''
     await context.tracked_reply(
-        "¿A qué te gustaría suscribirte?",
+        "¿A qué te gustaría suscribirte?\n\n"
+        "• Mareas: el gráfico del INA todos los días\n"
+        "• Hidrografia: el pronóstico de mareas en texto, con los niveles del agua\n"
+        "• Windguru: la captura del pronóstico de viento",
         reply_markup=ReplyKeyboardMarkup(
             [["Mareas", "Hidrografia", "Windguru"]],
             one_time_keyboard=True,
@@ -2165,79 +2173,14 @@ async def almacenera_selected(update: Update, context: ContextTypes.DEFAULT_TYPE
             reply_markup=main_menu_keyboard)
         return ConversationHandler.END
 
-async def hidrografia(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+async def hidrografia(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     '''
-    Envia el pronóstico de mareas de hidrografia naval cuando el usuario elige /hidrografia
+    Atajo: quien escribe /hidrografia (o "hidrografía") por costumbre recibe lo mismo que
+    con /mareas. Ya no hay un pronóstico de Hidrografía Naval aparte: el único
+    pronóstico es el del INA, y se ve bajo "Mareas" (gráfico + niveles en texto).
+    Lo que se mantiene es la suscripción "Hidrografía": el envío diario del texto.
     '''
-    global user_experience
-    user = update.effective_user
-    chat_id = update.effective_chat.id
-    update_user_experience(user.id, 'hidrografia') 
-    
-    try:
-        # Read data from table_data.txt
-        with open(mareas_hidrografia_path, 'r') as file:
-            lines = file.readlines()
-        
-        if not lines:
-            await context.tracked_reply("Lo siento, no tengo datos de mareas de hidrografía en este momento.")
-            return ConversationHandler.END
-        
-        # Format the data to be more readable
-        formatted_message = "<b>📊 PRONÓSTICO DE MAREAS - HIDROGRAFÍA NAVAL</b>\n\n"
-        
-        # First line contains the port name
-        if len(lines) > 0:
-            port_name = lines[0].strip()
-            formatted_message += f"<b>🚢 {port_name}</b>\n\n"
-        
-        # Second line contains the headers, skip it
-        # Start from third line for actual data
-        if len(lines) > 2:
-            for line in lines[2:]:
-                data = line.strip().split('\t')
-                if len(data) >= 4:  # Ensure there's enough data
-                    tide_type = data[0]  # PLEAMAR or BAJAMAR
-                    time = data[1]      # Hora
-                    height = data[2]    # Altura
-                    date = data[3]      # Fecha
-                    
-                    # Hidrografia manda '---' cuando no hay dato para esa marea
-                    if time.strip().strip('-') == '':
-                        continue
-
-                    # Add emoji based on tide type
-                    emoji = "🌊" if tide_type == "PLEAMAR" else "⬇️"
-                    
-                    _nivel = frase(height)
-                    _nivel = f" - {_nivel}" if _nivel else ""
-                    formatted_message += f"{emoji} <b>{tide_type}</b>: {time} hs - {height} m{_nivel} ({date})\n"
-
-        _validez = leer_validez()
-        if _validez:
-            formatted_message += f"\n<i>{_validez}</i>\n"
-
-        _aviso = aviso_tabla_vieja()
-        if _aviso:
-            formatted_message += "\n" + _aviso
-
-        await context.tracked_reply(formatted_message, parse_mode='HTML')
-        
-        # Check if subscription should be offered
-        if user.id in user_experience['User ID'][user_experience['suscr_hidrografia_ofrecida'].isna()].values:
-            await context.tracked_reply("¿Querés suscribirte para recibir el pronóstico de mareas de Hidrografía Naval todos los días?",
-                reply_markup=ReplyKeyboardMarkup(
-                    [["Si", "No"]], one_time_keyboard=True, input_field_placeholder="Si o No?"
-                ),
-            )
-            user_experience.loc[user_experience['User ID'] == user.id, 'suscr_hidrografia_ofrecida'] = ahora().strftime('%d-%m-%Y %H:%M')
-            user_experience.to_csv(user_experience_path, index=False)
-            return ANSWER_hidrografia_suscribir
-        
-    except Exception as e:
-        await context.tracked_reply("Lo siento, ocurrió un error al procesar los datos de mareas.")
-    
-    return ConversationHandler.END
+    return await mareas(update, context)
 
 async def hidrografia_suscribir(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     '''
@@ -2252,7 +2195,7 @@ async def hidrografia_suscribir(update: Update, context: ContextTypes.DEFAULT_TY
         #Chequeo si ya está suscrito
         user_id = update.message.from_user.id
         if user_id in subscribers_hidrografia['User ID'].values:
-            await context.tracked_reply("Me parece que ya estabas suscriptx vos! Igual te voy a estar enviando los pronósticos de Hidrografía Naval todos los días")
+            await context.tracked_reply("Me parece que ya estabas suscriptx vos! Igual te voy a estar enviando el pronóstico de mareas en texto todos los días")
         #Si no está suscrito lo subo a la lista
         else:
             user_info = {"User ID": [update.message.from_user.id],
@@ -2262,7 +2205,7 @@ async def hidrografia_suscribir(update: Update, context: ContextTypes.DEFAULT_TY
             user_df = pd.DataFrame(user_info)
             subscribers_hidrografia = pd.concat([subscribers_hidrografia, user_df], ignore_index=True)
             subscribers_hidrografia.to_csv(subscribers_hidrografia_path, index=False)
-            await context.tracked_reply("¡Gracias por suscribirte! Voy a intentar mandarte el pronóstico de mareas de Hidrografía Naval una vez al día.")
+            await context.tracked_reply("¡Gracias por suscribirte! Voy a intentar mandarte el pronóstico de mareas en texto (con los niveles del agua) una vez al día.")
         return ConversationHandler.END
     if user_response == 'no':
         await context.tracked_reply("Bueno dale! avisame si necesitás algo más")

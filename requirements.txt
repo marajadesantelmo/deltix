@@ -12,3 +12,4 @@ beautifulsoup4
 flask
 flask-limiter
 Pillow
+numpy

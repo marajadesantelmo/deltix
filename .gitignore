@@ -17,6 +17,9 @@ colectivas_intro_vista.txt
 marea.png
 windguru.png
 table_data.txt
+validity.txt
+mareas_ina.json
+pronostico_mareologico.json
 rag/current_weather.json
 rag/forecast_data.json
 rag/weather_data.json

@@ -5,6 +5,8 @@ import nest_asyncio
 import datetime
 from hora_local import ahora
 from tokens import telegram_token
+import mareas_ina
+from mareas_frescura import aviso_tabla_vieja
 
 nest_asyncio.apply()
 
@@ -82,35 +84,20 @@ async def send_image_to_subscribers():
                      'user_name': user_name}
         log_entries.append(log_entry)
 
-    #Envios a suscriptos para hidrografia
+    #Envios a suscriptos para hidrografia: el mismo pronostico en texto que da /hidrografia,
+    #armado con la tabla del grafico del INA (ya no se usan datos de Hidrografia Naval)
+    content = mareas_ina.texto(html=True)
+    if content:
+        _aviso = aviso_tabla_vieja()
+        if _aviso:
+            content += "\n\n" + _aviso
+    else:
+        content = "Lo siento, no tengo el pronóstico de mareas en texto en este momento."
     try:
         for user_id in subscribers_hidrografia['User ID']:
             print(f'enviando hidrografia a {user_id}')
             user_name = subscribers_hidrografia.loc[subscribers_hidrografia['User ID'] == user_id, 'First Name'].values[0]
             try:
-                # Read and format data from table_data.txt
-                with open("/home/facundol/deltix/table_data.txt", "r") as file:
-                    lines = file.readlines()
-
-                if not lines:
-                    content = "Lo siento, no tengo datos de mareas de hidrografía en este momento."
-                else:
-                    formatted_message = "<b>📊 PRONÓSTICO DE MAREAS - HIDROGRAFÍA NAVAL</b>\n\n"
-                    if len(lines) > 0:
-                        port_name = lines[0].strip()
-                        formatted_message += f"<b>🚢 {port_name}</b>\n\n"
-                    if len(lines) > 2:
-                        for line in lines[2:]:
-                            data = line.strip().split('\t')
-                            if len(data) >= 4:
-                                tide_type = data[0]
-                                time_ = data[1]
-                                height = data[2]
-                                date = data[3]
-                                emoji = "🌊" if tide_type == "PLEAMAR" else "⬇️"
-                                formatted_message += f"{emoji} <b>{tide_type}</b>: {time_} hs - {height} m ({date})\n"
-                    content = formatted_message
-
                 await asyncio.wait_for(bot.send_message(user_id, content, parse_mode='HTML'), timeout=12000)
                 log_entry = {'Timestamp': ahora(),
                              'User ID': user_id,

@@ -1,4 +1,4 @@
-# Actualiza mareas, Windgurú, Hidrografía y clima para la demo de Render.
+# Actualiza mareas, Windgurú y clima para la demo de Render.
 #
 # Corre cada hora, genera los archivos con scripts/actualizar_datos.py y los publica
 # en el release "datos" de este repo (se reemplazan en cada corrida, no se acumulan).
@@ -33,7 +33,7 @@ jobs:
           python-version: "3.12"
 
       - name: Instalar dependencias
-        run: pip install requests beautifulsoup4 selenium
+        run: pip install requests selenium numpy pillow
 
       # Si falla una fuente igual se publican las demás; al final la corrida queda en rojo
       - name: Descargar datos
@@ -50,9 +50,9 @@ jobs:
         run: |
           gh release view datos >/dev/null 2>&1 || gh release create datos \
             --prerelease --title "Datos de la demo" \
-            --notes "Mareas, Windgurú, Hidrografía y clima. Se actualizan solos cada hora."
+            --notes "Mareas, Windgurú y clima. Se actualizan solos cada hora."
           archivos=""
-          for f in marea.png windguru.png table_data.txt validity.txt \
+          for f in marea.png windguru.png \
                    weather_data.json current_weather.json forecast_data.json; do
             [ -f "datos/$f" ] && archivos="$archivos datos/$f"
           done

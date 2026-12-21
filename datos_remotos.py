@@ -1,5 +1,5 @@
 """
-datos_remotos.py — Trae mareas, Windgurú, Hidrografía y clima desde otra dirección.
+datos_remotos.py — Trae mareas, Windgurú y clima desde otra dirección.
 
 En el servidor de producción esos archivos los genera scraping.py con tareas
 programadas. Donde eso no se puede (la demo en Render, por ejemplo), una tarea de
@@ -26,8 +26,6 @@ INTERVALO_SEGUNDOS = int(os.getenv("DATOS_REMOTOS_INTERVALO", "600"))
 ARCHIVOS = {
     "marea.png":            "marea.png",
     "windguru.png":         "windguru.png",
-    "table_data.txt":       "table_data.txt",
-    "validity.txt":         "validity.txt",
     "weather_data.json":    "rag/weather_data.json",
     "current_weather.json": "rag/current_weather.json",
     "forecast_data.json":   "rag/forecast_data.json",

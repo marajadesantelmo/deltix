@@ -2,63 +2,49 @@
 """
 Frescura de los datos de mareas.
 
-El scraper corre en el server y refresca table_data.txt y marea.png. Cuando se
-cae, los archivos quedan con el ultimo dato bueno y el bot los sigue sirviendo
-como si fueran de hoy. Ya paso con el INA: quedo el rastro en la linea comentada
-de deltix_funciones.py que avisaba a mano que no habia pronostico, un parche
-manual que despues se comento y nadie volvio a activar.
+El scraper corre en el server y refresca marea.png, el grafico del INA. De ese
+grafico sale la tabla de niveles (ver mareas_ina.py). Cuando el scraper se cae, o
+el INA deja de publicar, quedan el ultimo grafico y la ultima tabla y el bot los
+sigue sirviendo como si fueran de hoy. Ya paso: quedo el rastro en la linea
+comentada de deltix_funciones.py que avisaba a mano que no habia pronostico, un
+parche manual que despues se comento y nadie volvio a activar.
 
-Esto detecta el caso para poder avisar en vez de afirmar un horario vencido.
-La gente usa el dato para cruzar el rio.
+Esto detecta el caso para poder avisar en vez de afirmar un nivel vencido. La gente
+usa el dato para cruzar el rio.
+
+Hay dos señales distintas:
+  - la tabla: vence cuando ya paso su ultima fila (el pronostico cubre unos 3 dias);
+  - la imagen: se baja una vez por dia, y si el archivo tiene mas de 2 dias el
+    grafico que se manda es viejo aunque la tabla todavia tenga filas por delante.
 
 Vive en un modulo propio, como interislena_museo, porque lo usan deltix_funciones
 (Telegram) y web_app (Flask), que no se importan entre si.
 """
 
 import os
-from datetime import datetime
 from hora_local import ahora, desde_timestamp
+from mareas_ina import BASE_PATH, ultima_fila   # BASE_PATH lo importan otros modulos desde aca
 
-if os.path.exists('/home/facundol/deltix/'):
-    BASE_PATH = '/home/facundol/deltix/'
-else:
-    BASE_PATH = os.path.dirname(os.path.abspath(__file__))
-
-# La tabla trae el pronostico del dia; un dia de margen por husos y hora de corrida.
-TABLA_DIAS_TOLERANCIA = 1
 # La imagen del INA se baja una vez por dia.
 PNG_DIAS_TOLERANCIA = 2
 
-TELEFONO_HIDROGRAFIA = "4749-0900"
-
-
-def _leer_tabla():
-    try:
-        with open(os.path.join(BASE_PATH, "table_data.txt"), 'r', encoding='utf-8') as f:
-            return f.read()
-    except Exception:
-        return ""
-
-
-def fecha_mas_nueva_tabla():
-    """Fecha mas nueva de table_data.txt (4a columna, dd/mm/aaaa), o None."""
-    fechas = []
-    for linea in _leer_tabla().splitlines()[2:]:
-        partes = linea.strip().split('\t')
-        if len(partes) >= 4:
-            try:
-                fechas.append(datetime.strptime(partes[3].strip(), "%d/%m/%Y").date())
-            except ValueError:
-                continue    # las filas sin dato traen '---'
-    return max(fechas) if fechas else None
+SITIO_INA = "alerta.ina.gob.ar"
 
 
 def dias_de_atraso_tabla():
-    """Dias de atraso de la tabla respecto de hoy. 0 = al dia, None = sin fecha usable."""
-    fecha = fecha_mas_nueva_tabla()
-    if fecha is None:
+    """Dias desde la ultima fila de la tabla. 0 = todavia hay pronostico por delante,
+    None = no hay tabla."""
+    ultima = ultima_fila()
+    if ultima is None:
         return None
-    return max(0, (ahora().date() - fecha).days)
+    return max(0, (ahora() - ultima).days)
+
+
+def tabla_vencida():
+    """True si hay tabla pero ya paso entera. Sin tabla no es 'vencida': no hay nada
+    que avisar como viejo (el que llama dice que no tiene el dato)."""
+    ultima = ultima_fila()
+    return ultima is not None and ultima < ahora()
 
 
 def dias_de_atraso_png():
@@ -70,18 +56,13 @@ def dias_de_atraso_png():
     return max(0, (ahora() - desde_timestamp(mtime)).days)
 
 
-def tabla_vencida():
-    return (dias_de_atraso_tabla() or 0) > TABLA_DIAS_TOLERANCIA
-
-
 def aviso_tabla_vieja():
     """Aviso para el usuario si la tabla esta vencida, o '' si esta al dia."""
     if not tabla_vencida():
         return ""
-    fecha = fecha_mas_nueva_tabla()
-    return ("⚠️ Ojo: el último dato que tengo es del %s. Puede estar vencido — "
-            "confirmá con Hidrografía Naval antes de salir."
-            % fecha.strftime("%d/%m/%Y"))
+    return ("⚠️ Ojo: el último pronóstico que tengo es del %s hs y ya pasó. "
+            "Puede estar desactualizado — confirmá en %s antes de salir."
+            % (ultima_fila().strftime("%d/%m %H"), SITIO_INA))
 
 
 def aviso_png_viejo():
@@ -95,21 +76,9 @@ def aviso_png_viejo():
 
 def instruccion_para_llm():
     """Instruccion extra para el LLM si la tabla esta vencida, o '' si no."""
-    atraso = dias_de_atraso_tabla()
-    if atraso is None or atraso <= TABLA_DIAS_TOLERANCIA:
+    if not tabla_vencida():
         return ""
-    return ("ATENCION: esa tabla tiene %d dias de atraso, no es de hoy. No afirmes "
-            "esos horarios como si fueran de hoy: decile al usuario que el dato esta "
-            "desactualizado y que confirme con Hidrografia Naval al %s."
-            % (atraso, TELEFONO_HIDROGRAFIA))
-
-
-def leer_validez():
-    """El texto de validez del pronostico: la ventana horaria y la correccion
-    del SHN ("DIEZ CENTIMETROS POR DEBAJO..."), que es parte del dato y no
-    decoracion. Lo deja el scraper en validity.txt. '' si no esta."""
-    try:
-        with open(os.path.join(BASE_PATH, "validity.txt"), 'r', encoding='utf-8') as f:
-            return f.read().strip()
-    except Exception:
-        return ""
+    return ("ATENCION: ese pronostico ya paso, no es de hoy (el ultimo dato es del %s hs). "
+            "No afirmes esos niveles como si fueran de hoy: decile al usuario que el "
+            "dato esta desactualizado y que confirme en %s."
+            % (ultima_fila().strftime("%d/%m %H"), SITIO_INA))

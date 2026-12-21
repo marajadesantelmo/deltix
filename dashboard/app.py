@@ -443,14 +443,6 @@ with st.expander("🔍 Monitor de actualización", expanded=True):
                 )
             st.markdown("".join(_html), unsafe_allow_html=True)
 
-        st.markdown("<p class='monitor-titulo monitor-titulo--seccion'>🌊 Hidrografía PNA</p>",
-                    unsafe_allow_html=True)
-        _htxt = _monitor_fetch("table_data.txt")
-        if _htxt and _htxt.strip():
-            st.code(_htxt.strip()[:500], language=None)
-        else:
-            st.warning("No disponible", icon="⚠️")
-
 # ── Filtrar datos ─────────────────────────────────────────────────────────────
 
 if len(date_range) == 2:

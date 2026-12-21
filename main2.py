@@ -214,9 +214,8 @@ async def tracked_photo(context, chat_id, photo, *args, **kwargs):
 # Update the llm_fallback handler to use tracked_reply
 COMANDOS_MSG = (
     "Ese comando no existe 🦦 Estos son los comandos disponibles:\n\n"
-    "/mareas — pronóstico de mareas\n"
+    "/mareas — pronóstico de mareas del INA: gráfico y niveles del agua\n"
     "/windguru — pronóstico de viento\n"
-    "/hidrografia — altura del río\n"
     "/colectivas — horarios y tarifas de lanchas colectivas, y a qué hora pasan por tu muelle\n"
     "/almaceneras — lanchas almacén\n"
     "/agenda — agenda del río\n"
@@ -378,12 +377,11 @@ async def colectiva_directa(update, context):
 # -- Estado del agua: sube o baja ---------------------------------------------
 # "esta subiendo?", "hoy va a estar alta el agua?" y "hay mas agua de la
 # habitual?" son de las preguntas que mas se repiten en el log, y se contestan
-# con la tabla de Hidrografia: cual de las dos mareas que vienen es la proxima.
-# Antes las atendia el grafico del INA (que no dice la hora de la pleamar) o el
-# LLM, que tenia la tabla en el contexto pero podia leerla mal, y es un dato que
-# la gente usa para cruzar el rio. estado_marea devuelve '' cuando la tabla no
-# alcanza (vencida, sin filas, o con sus dos mareas ya pasadas): ahi se sigue al
-# LLM, como antes.
+# con la tabla de niveles del INA (cada 6 horas): hacia donde va el proximo punto.
+# Antes las atendia el LLM, que tenia la tabla en el contexto pero podia leerla mal,
+# y es un dato que la gente usa para cruzar el rio. estado_marea devuelve '' cuando
+# la tabla no alcanza (vencida, sin datos, o sin puntos por delante): ahi se sigue
+# al LLM, como antes.
 def _flexible(frase):
     """'esta subiendo' -> 'est[aá] subiendo': tolera el acento del teclado."""
     mapa = {'a': '[a\u00e1]', 'e': '[e\u00e9]', 'i': '[i\u00ed]',
@@ -412,14 +410,15 @@ NIVEL_AGUA_ADJ_RE = re.compile(
     r'.*\b(est[aá]|estar[aá]|va a estar|queda|anda)\b'
     r'.*\b(alta|alto|baja|bajo|normal|subiendo|bajando|creciendo)\b')
 
-# Lo que la tabla no cubre: trae solo las dos mareas que vienen, asi que un
-# pronostico para otro dia tiene que seguir yendo al LLM. "hoy", "ahora",
-# "tarde" y "noche" quedan afuera a proposito, que eso si lo contesta la tabla.
+# Lo que la respuesta fija no cubre: dice hacia donde va el agua en las proximas
+# horas, asi que un pronostico para otro dia sigue yendo al LLM, que tiene la tabla
+# completa (unos 3 dias). "hoy", "ahora", "tarde" y "noche" quedan afuera a proposito,
+# que eso si lo contesta la respuesta fija.
 OTRO_DIA = ['manana', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes',
             'sabado', 'domingo', 'semana', 'proximo', 'proxima', 'finde',
             'feriado', 'mes', 'dias']
 
-TIP_INA = "\n\n\U0001F4C8 El gr\u00e1fico del INA con la curva completa: /mareas"
+TIP_INA = "\n\n\U0001F4C8 El gr\u00e1fico del INA y todos los niveles: /mareas"
 
 
 async def nivel_agua(update, context):
@@ -436,7 +435,7 @@ async def nivel_agua(update, context):
 
     texto += TIP_INA
     await tracked_reply(update, texto)
-    log_tg_interaction(user_id, user_input, "hidrografia", texto)
+    log_tg_interaction(user_id, user_input, "mareas", texto)
     return ConversationHandler.END
 
 
@@ -468,7 +467,7 @@ async def llm_fallback(update, context):
     if user_input and user_input.strip().lower() in _confirm_noise:
         msg = (
             "¿En qué te doy una mano? 🦦 Elegí una opción o escribí una palabra clave:\n\n"
-            "/mareas · /windguru · /hidrografia · /colectivas · /almaceneras · /agenda\n\n"
+            "/mareas · /windguru · /colectivas · /almaceneras · /agenda\n\n"
             "También podés escribir cosas como 'clima', 'mareas' o 'colectivas' y te ayudo."
         )
         await tracked_reply(update, msg)
@@ -685,13 +684,12 @@ if __name__ == '__main__':
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)^[\s¿¡]*(men[uú]|opciones|comandos|ayuda|help)[\s!?.¿¡]*$'), menu)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i).*\b(men[uú]|opciones)\b.*'), menu)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i).*\b(qu[eé]|cu[aá]les)\b.*\b(comandos|opciones|pod[eé]s\s+hacer|sab[eé]s\s+hacer|puedo\s+(pedir|preguntar|consultar))\b.*'), menu)),
-        # San Fernando: la tabla de Hidrografia es justamente la de esa estacion, asi
-        # que "mareas en san fernando" se contesta con la tabla y no con el grafico
-        # del INA. Va antes de los handlers de mareas, que matchean 'mareas' sola.
-        wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)(?=.*\bsan fernando\b)(?=.*\b(mareas?|pleamar|bajamar|altura|nivel)\b).*'), hidrografia)),
-        # Estado del agua: respuesta fija de la tabla. Va antes de los
-        # handlers de mareas, que mandan el grafico del INA sin decir la hora
-        # de la proxima pleamar. Si la tabla no alcanza, nivel_agua va al LLM.
+        # San Fernando: es justamente la estacion del INA, asi que "mareas en san
+        # fernando" va a /mareas (grafico + niveles en texto).
+        wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)(?=.*\bsan fernando\b)(?=.*\b(mareas?|pleamar|bajamar|altura|nivel)\b).*'), mareas)),
+        # Estado del agua: respuesta fija de la tabla de niveles del INA. Va antes de
+        # los handlers de mareas, que mandan el grafico y la tabla completa. Si la
+        # tabla no alcanza, nivel_agua va al LLM.
         wrap_handler_with_tracking(MessageHandler(filters.Regex(NIVEL_AGUA_RE) | filters.Regex(NIVEL_AGUA_ADJ_RE), nivel_agua)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'^(Mareas|mareas|MAREAS|Marea|marea|MAREA)$'), mareas)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)^windgur[uú]$'), windguru)),

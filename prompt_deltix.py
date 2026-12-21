@@ -18,12 +18,12 @@ cambia una sola vez acá.
 CREADORES = "Facu y Felipe"
 
 # Temas que el bot puede consultar; los dos canales cargan los mismos archivos de rag/
-TEMAS = "clima, mareas, hidrografia, windguru, colectivas, almaceneras, actividades, emergencias, escuelas"
+TEMAS = "clima, mareas, windguru, colectivas, almaceneras, actividades, emergencias, escuelas"
 
 # Comandos de Telegram que el bot ofrece (ver main2.py). /cerca, /muelles y /tarifas
 # siguen andando si alguien los escribe, pero no se ofrecen: están dentro de /colectivas.
 # /charlar e /informacion tampoco se ofrecen: lo que contaban está en rag/deltix.txt.
-COMANDOS_TELEGRAM = ("/mareas, /windguru, /hidrografia, /colectivas, "
+COMANDOS_TELEGRAM = ("/mareas, /windguru, /colectivas, "
                      "/almaceneras, /agenda, /memes, /suscribirme, /desuscribirme, /colaborar")
 
 

@@ -2,7 +2,7 @@
 #
 # Diferencias con producción:
 #  - El bot de IA usa Groq (o el servicio que se configure en LLM_*).
-#  - Mareas, Windgurú, Hidrografía y clima vienen del release "datos" del repo,
+#  - Mareas, Windgurú y clima vienen del release "datos" del repo,
 #    que actualiza cada hora .github/workflows/datos-demo.yml.
 #  - Los registros (consultas, sugerencias, emprendimientos) quedan en el disco de
 #    Render, que se borra con cada despliegue o reinicio. No se mandan emails.
