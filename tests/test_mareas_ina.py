@@ -123,10 +123,17 @@ class Texto(ConDatosFalsos):
         self.assertIn("2,6 m · agua alta", t)
         self.assertIn("3,2 m · agua muy alta", t)
         self.assertIn("0,3 m · agua muy baja", t)
-        self.assertIn("Referencia:", t)
-        self.assertIn("INA", t)
-        self.assertIn("Más alto: 3,2 m", t)
-        self.assertIn("más bajo: 0,3 m", t)
+
+    def test_es_solo_la_lista_por_dia(self):
+        self.poner([1.44, 1.03, 1.8, 1.03, 1.29])
+        self.assertEqual(m.texto(self.ref), "\n".join([
+            "📅 Lun 21/12",
+            "🟢 18 hs · 1,44 m · agua normal",
+            "📅 Mar 22/12",
+            "🟢 00 hs · 1,03 m · agua normal",
+            "🟢 06 hs · 1,8 m · agua normal",
+            "🟢 12 hs · 1,03 m · agua normal",
+            "🟢 18 hs · 1,29 m · agua normal"]))
 
     def test_formatos(self):
         self.poner([1.44, 1.0, 1.2])

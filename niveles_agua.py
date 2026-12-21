@@ -31,11 +31,6 @@ BANDAS = [
     (0.0,  "muy baja"),
 ]
 
-# Referencia corta para el usuario, debajo de una lista de alturas. Tambien es la
-# misma escala de BANDAS: si se toca una hay que tocar la otra.
-REFERENCIA_TEXTO = ("Referencia: agua muy baja menos de 0,4 m · baja de 0,4 a 1 m · "
-                    "normal de 1 a 2,5 m · alta de 2,5 a 3 m · muy alta desde 3 m")
-
 # Texto para el LLM. Es la misma escala de BANDAS escrita en prosa: si se toca
 # una hay que tocar la otra, por eso estan pegadas.
 ESCALA_PARA_LLM = (

@@ -36,7 +36,7 @@ import numpy as np
 from PIL import Image
 
 from hora_local import ahora, desde_timestamp
-from niveles_agua import clasificar, frase, REFERENCIA_TEXTO
+from niveles_agua import clasificar, frase
 
 if os.path.exists('/home/facundol/deltix/'):
     BASE_PATH = '/home/facundol/deltix/'
@@ -485,22 +485,9 @@ def texto(referencia=None, html=False, markdown=False):
             return "<b>%s</b>" % s
         return "**%s**" % s if markdown else s
 
-    out = [negrita("📊 PRONÓSTICO DE MAREAS · INA"),
-           negrita("🚢 %s" % ESTACION), ""]
-
-    t = tendencia(ref)
-    if t:
-        flecha = {"subiendo": "⬆️", "bajando": "⬇️", "estable": "➡️"}[t["direccion"]]
-        (c1, n1), (c2, n2) = t["desde"], t["hasta"]
-        verbo = {"subiendo": "sube", "bajando": "baja", "estable": "se mantiene"}[t["direccion"]]
-        if t["es_ahora"]:
-            out.append("%s Ahora el agua %s: de %s m (%s) a %s m (%s)." % (
-                flecha, verbo, fmt_num(n1), fmt_hs(c1), fmt_num(n2), fmt_hs(c2)))
-        else:
-            out.append("%s A partir de las %s el agua %s: de %s m a %s m (%s)." % (
-                flecha, fmt_hs(c1), verbo, fmt_num(n1), fmt_num(n2), fmt_hs(c2)))
-        out.append("")
-
+    # Solo la lista por dia: el grafico ya muestra la curva y cada renglon trae su
+    # banda (agua baja / normal / alta), que es la referencia.
+    out = []
     dia_actual = None
     for c, n in lista:
         if c.date() != dia_actual:
@@ -510,15 +497,6 @@ def texto(referencia=None, html=False, markdown=False):
         icono = ICONOS.get(clasificar(n), "▫️")
         out.append("%s %s · %s m%s" % (icono, fmt_hs(c), negrita(fmt_num(n)),
                                        (" · " + etiqueta) if etiqueta else ""))
-
-    if len(lista) >= 3:
-        (cmax, nmax), (cmin, nmin) = _extremos(lista)
-        out += ["", "📈 Más alto: %s m (%s, %s) · 📉 más bajo: %s m (%s, %s)" % (
-            fmt_num(nmax), fmt_dia(cmax), fmt_hs(cmax), fmt_num(nmin), fmt_dia(cmin), fmt_hs(cmin))]
-
-    out += ["", REFERENCIA_TEXTO + ".",
-            "Niveles pronosticados cada 6 horas, referidos al cero local de San Fernando. "
-            "La curva completa está en el gráfico. Fuente: INA."]
     return "\n".join(out)
 
 
