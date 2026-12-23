@@ -20,6 +20,7 @@ from openai import OpenAI
 
 from interislena_museo import texto_museo
 from tarifas_colectivas import texto_tarifas
+from paradas_lanchas import parada_en_texto, texto_parada
 from proximas_lanchas import hay_recorridos_cerca, BOTON_BUSCAR_EN_MAPA
 from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, RADIO_MUELLE_M, BOTON_MIS_MUELLES as CHIP_MIS_MUELLES,
                               aviso_precision, botones_radio,
@@ -892,6 +893,93 @@ def _respuesta_colectivas(c):
     }
 
 
+# Nombre de la empresa en el mensaje: con él, una parada escrita sigue el flujo de
+# esa empresa ("interisleña rama negra") en vez de la respuesta por parada.
+_NOMBRA_EMPRESA_RE = re.compile(r'\b(jilguero|interislena|lineas ?delta|pfluger)\b')
+
+# Respuestas sueltas a los pasos del menú (los chips y lo mismo escrito a mano)
+_SUELTAS = {
+    'escolar': {'linea': 'lineasdelta', 'periodo': 'escolar'},
+    'periodo escolar': {'linea': 'lineasdelta', 'periodo': 'escolar'},
+    'epoca escolar': {'linea': 'lineasdelta', 'periodo': 'escolar'},
+    'no escolar': {'linea': 'lineasdelta', 'periodo': 'no_escolar'},
+    'periodo no escolar': {'linea': 'lineasdelta', 'periodo': 'no_escolar'},
+    'epoca no escolar': {'linea': 'lineasdelta', 'periodo': 'no_escolar'},
+    'invierno': {'linea': 'interislena', 'temporada': 'invierno'},
+    'temporada invierno': {'linea': 'interislena', 'temporada': 'invierno'},
+    'verano': {'linea': 'interislena', 'temporada': 'verano'},
+    'temporada verano': {'linea': 'interislena', 'temporada': 'verano'},
+    'ida': {'direccion': 'ida'},
+    'vuelta': {'direccion': 'vuelta'},
+}
+
+
+def _respuesta_suelta(text):
+    """'No escolar' -> {'linea': 'lineasdelta', 'periodo': 'no_escolar'}; o None.
+
+    Solo el mensaje entero: "vuelta" suelta es una respuesta al menú, "la vuelta de
+    jilguero a qué hora es" no.
+    """
+    limpio = ' '.join(re.sub(r'[^a-z0-9 ]+', ' ', text).split())
+    return _SUELTAS.get(limpio)
+
+
+def _menu_colectivas():
+    # Dos grupos: arriba las tablas de cada empresa (salidas y llegadas a la
+    # Fluvial de Tigre); abajo, separado, el cálculo para el muelle de la persona.
+    # El atajo a la última consulta va primero en las tablas: para el que viaja
+    # siempre por el mismo lado, es la respuesta en un tap en vez de tres.
+    _atajo = _chip_ultima_consulta()
+    _tablas = ([_atajo] if _atajo else []) + ["Jilguero", "Interisleña", "Líneas Delta", "💲 Tarifas"]
+    return {"reply": "¿Qué querés consultar? 🚢",
+            "images": [],
+            "quick_replies": ([SEPARADOR_CHIPS + TITULO_TABLAS_FLUVIAL] + _tablas
+                              + [SEPARADOR_CHIPS, CHIP_LANCHAS_CERCA, CHIP_MIS_MUELLES])}
+
+
+def _siguiente_paso_colectivas(c):
+    """Con lo que ya se sabe de la consulta, pregunta lo que falta o la contesta.
+
+    c junta línea, período (Líneas Delta), temporada (Interisleña) y dirección,
+    vengan del paso en curso o de una respuesta suelta. Así el orden en que llegan
+    no importa y un paso perdido no deja a la persona afuera del menú.
+    """
+    c = {k: v for k, v in c.items() if k != 'step'}
+    linea, direccion = c.get('linea'), c.get('direccion')
+
+    def preguntar(step, reply, chips):
+        session['col'] = {**c, 'step': step}
+        session.modified = True
+        return {"reply": reply, "images": [], "quick_replies": chips}
+
+    if not linea:
+        r = _menu_colectivas()
+        session['col'] = {**c, 'step': 'linea'}
+        session.modified = True
+        return r
+    if linea == 'lineasdelta' and not c.get('periodo'):
+        return preguntar('periodo', "Líneas Delta 🛥️ ¿Período escolar o no escolar?",
+                         ["Escolar", "No escolar"])
+    # La vuelta de Interisleña es una sola (no depende de la temporada)
+    if linea == 'interislena' and not c.get('temporada') and direccion != 'vuelta':
+        if direccion == 'ida':
+            return preguntar('temporada', "Interisleña ⛵ ¿Temporada invierno o verano?",
+                             ["Invierno", "Verano"])
+        return preguntar('temporada', "Interisleña ⛵ ¿Qué querés ver?",
+                         ["Invierno", "Verano", "Vuelta a Tigre", "Museo Sarmiento"])
+    if not direccion:
+        if linea == 'lineasdelta':
+            reply = ("Período no escolar 🏖️ ¿Ida o vuelta?" if c['periodo'] == 'no_escolar'
+                     else "Período escolar 📚 ¿Ida o vuelta?")
+        elif linea == 'interislena':
+            reply = ("Temporada invierno ❄️ ¿Ida o vuelta?" if c['temporada'] == 'invierno'
+                     else "Temporada verano ☀️ ¿Ida o vuelta?")
+        else:
+            reply = "Jilguero 🚢 ¿Ida o vuelta?"
+        return preguntar('direccion', reply, ["Ida", "Vuelta"])
+    return _respuesta_colectivas(c)
+
+
 def handle_colectivas_flow(user_input):
     """
     Maneja el flujo conversacional de colectivas paso a paso.
@@ -913,6 +1001,28 @@ def handle_colectivas_flow(user_input):
         return {"reply": texto_tarifas(), "images": [],
                 "quick_replies": ["Horarios de colectivas", "✏️ Sugerí una modificación"]}
 
+    # Parada escrita a mano ("Arroyo espera", "rama negra", "a qué hora pasa la
+    # lancha por el Capitán"): qué lanchas pasan por ahí hoy, desde los horarios y
+    # no desde el LLM. Va antes del flujo y de las preguntas al LLM: en el historial,
+    # Telegram contestaba "no entendí" y el LLM confundía llegada con salida.
+    # Si nombra la empresa ("interisleña rama negra") sigue el flujo de la empresa.
+    _parada = parada_en_texto(user_input)
+    if _parada and not _NOMBRA_EMPRESA_RE.search(text) and not _is_taxiflete(text):
+        session.pop('col', None)
+        session.modified = True
+        return {"reply": texto_parada(_parada), "images": [],
+                "quick_replies": [CHIP_LANCHAS_CERCA, CHIP_MIS_MUELLES, "Horarios de colectivas"]}
+
+    # Respuesta suelta a un paso del menú ("No escolar", "Invierno", "Vuelta"):
+    # se completa con lo que ya se sabe, aunque falte el paso anterior. El 23/12 la
+    # web perdió el paso "período" (la cookie de esa respuesta no volvió) y
+    # "No escolar" terminó en el LLM, que contestó cualquier cosa. "No escolar"
+    # solo puede ser Líneas Delta e "Invierno" solo Interisleña, así que no hace
+    # falta el paso anterior para seguir.
+    _suelta = _respuesta_suelta(text)
+    if _suelta and not _is_taxiflete(text):
+        return _siguiente_paso_colectivas({**(col or {}), **_suelta})
+
     # Preguntas específicas de horario → LLM con RAG (no flujo guiado)
     if not col:
         specific_patterns = ['?', 'cuando', 'a que hora', 'que hora',
@@ -933,21 +1043,11 @@ def handle_colectivas_flow(user_input):
         step = col.get('step')
 
         if step == 'linea':
-            if any(k in text for k in KEYWORDS_NORM["jilguero"]):
-                session['col'] = {'step': 'direccion', 'linea': 'jilguero'}
-                session.modified = True
-                return {"reply": "Jilguero 🚢 ¿Ida o vuelta?", "images": [],
-                        "quick_replies": ["Ida", "Vuelta"]}
-            if any(k in text for k in KEYWORDS_NORM["interislena"]):
-                session['col'] = {'step': 'temporada', 'linea': 'interislena'}
-                session.modified = True
-                return {"reply": "Interisleña ⛵ ¿Qué querés ver?", "images": [],
-                        "quick_replies": ["Invierno", "Verano", "Vuelta a Tigre", "Museo Sarmiento"]}
-            if any(k in text for k in KEYWORDS_NORM["lineasdelta"]):
-                session['col'] = {'step': 'periodo', 'linea': 'lineasdelta'}
-                session.modified = True
-                return {"reply": "Líneas Delta 🛥️ ¿Período escolar o no escolar?", "images": [],
-                        "quick_replies": ["Escolar", "No escolar"]}
+            # Con lo que ya se sabía (una "Vuelta" suelta antes de elegir la línea)
+            for _clave, _linea in (("jilguero", "jilguero"), ("interislena", "interislena"),
+                                   ("lineasdelta", "lineasdelta")):
+                if any(k in text for k in KEYWORDS_NORM[_clave]):
+                    return _siguiente_paso_colectivas({**col, 'linea': _linea})
 
         elif step == 'temporada':
             # El Museo va primero: no depende de temporada (el cartel del muelle
@@ -1017,36 +1117,11 @@ def handle_colectivas_flow(user_input):
 
     # ── Inicio del flujo desde cero ──
     if any(k in text for k in KEYWORDS_NORM["colectivas"]) and not _is_taxiflete(text):
-        session['col'] = {'step': 'linea'}
-        session.modified = True
-        # Dos grupos: arriba las tablas de cada empresa (salidas y llegadas a la
-        # Fluvial de Tigre); abajo, separado, el cálculo para el muelle de la persona.
-        # El atajo a la última consulta va primero en las tablas: para el que viaja
-        # siempre por el mismo lado, es la respuesta en un tap en vez de tres.
-        _atajo = _chip_ultima_consulta()
-        _tablas = ([_atajo] if _atajo else []) + ["Jilguero", "Interisleña", "Líneas Delta", "💲 Tarifas"]
-        return {"reply": "¿Qué querés consultar? 🚢",
-                "images": [],
-                "quick_replies": ([SEPARADOR_CHIPS + TITULO_TABLAS_FLUVIAL] + _tablas
-                                  + [SEPARADOR_CHIPS, CHIP_LANCHAS_CERCA, CHIP_MIS_MUELLES])}
+        return _siguiente_paso_colectivas({})
 
-    if any(k in text for k in KEYWORDS_NORM["jilguero"]):
-        session['col'] = {'step': 'direccion', 'linea': 'jilguero'}
-        session.modified = True
-        return {"reply": "Jilguero 🚢 ¿Ida o vuelta?", "images": [],
-                "quick_replies": ["Ida", "Vuelta"]}
-
-    if any(k in text for k in KEYWORDS_NORM["interislena"]):
-        session['col'] = {'step': 'temporada', 'linea': 'interislena'}
-        session.modified = True
-        return {"reply": "Interisleña ⛵ ¿Qué querés ver?", "images": [],
-                "quick_replies": ["Invierno", "Verano", "Vuelta a Tigre", "Museo Sarmiento"]}
-
-    if any(k in text for k in KEYWORDS_NORM["lineasdelta"]):
-        session['col'] = {'step': 'periodo', 'linea': 'lineasdelta'}
-        session.modified = True
-        return {"reply": "Líneas Delta 🛥️ ¿Período escolar o no escolar?", "images": [],
-                "quick_replies": ["Escolar", "No escolar"]}
+    for _clave in ("jilguero", "interislena", "lineasdelta"):
+        if any(k in text for k in KEYWORDS_NORM[_clave]):
+            return _siguiente_paso_colectivas({'linea': _clave})
 
     return None
 

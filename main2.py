@@ -482,6 +482,16 @@ async def llm_fallback(update, context):
     if _fn is not None:
         return await _fn(update, context)
 
+    # Parada escrita ("Arroyo espera", "rama negra"): qué lanchas pasan hoy, desde los
+    # horarios. El LLM confundía la llegada a Tigre con la salida de la isla.
+    # Y "No escolar" o "Invierno" sueltos, con la conversación ya cerrada (el bot se
+    # reinició o pasaron 10 minutos): botones con la consulta completa.
+    for _responder in (responder_parada_escrita, responder_paso_suelto):
+        _texto = await _responder(update, context)
+        if _texto:
+            log_tg_interaction(user_id, user_input, "colectivas", _texto)
+            return ConversationHandler.END
+
     # Create a task to send "Dejame pensar..." after 3 seconds
     thinking_message_task = asyncio.create_task(
         send_thinking_message_after_delay(update, context, 3)

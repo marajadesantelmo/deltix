@@ -22,6 +22,7 @@ from email.message import EmailMessage
 from tokens import gmail_token
 from interislena_museo import texto_museo
 from tarifas_colectivas import texto_tarifas
+from paradas_lanchas import parada_en_texto, texto_parada
 from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, VIGENCIA_UBICACION_MIN, aviso_precision,
                               botones_radio, pide_lanchas_cerca, proximas_lanchas, radio_en_texto,
                               radio_texto, texto_de_resultado, RADIO_MUELLE_M,
@@ -1240,6 +1241,49 @@ def _teclado_fin_colectiva():
                                 ["/colectivas", "/menu"]], one_time_keyboard=True)
 
 
+async def responder_parada_escrita(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """"Arroyo espera", "rama negra": qué lanchas pasan hoy por ahí. None si no es una parada.
+
+    En el historial del 9 al 23/12 alguien escribió "Arroyo espera" con el menú de
+    Interisleña abierto, recibió "Perdón, no entendí" y recorrió el menú cuatro veces
+    sin encontrarlo. Ver paradas_lanchas.py.
+    """
+    parada = parada_en_texto(update.message.text if update.message else '')
+    if not parada:
+        return None
+    texto = texto_parada(parada, html=True)
+    await context.tracked_reply(texto, parse_mode='HTML', reply_markup=_teclado_fin_colectiva())
+    return texto
+
+
+# Respuesta suelta a un paso del menú, con la conversación ya cerrada (se reinició
+# el bot o pasaron los 10 minutos): "No escolar" solo puede ser Líneas Delta e
+# "Invierno" solo Interisleña. Se ofrecen las consultas completas, que contesta
+# FILTRO_COLECTIVA_COMPLETA sin depender del estado.
+_SUELTAS_TELEGRAM = {
+    'escolar': ('Líneas Delta, época escolar 📚 ¿Ida o vuelta?',
+                ['Lineas Delta ida escolar', 'Lineas Delta vuelta escolar']),
+    'no escolar': ('Líneas Delta, época no escolar 🏖️ ¿Ida o vuelta?',
+                   ['Lineas Delta ida no escolar', 'Lineas Delta vuelta no escolar']),
+    'invierno': ('Interisleña ⛵ ¿Ida (invierno) o vuelta a Tigre?',
+                 ['Interisleña invierno', 'Interisleña vuelta']),
+    'verano': ('Interisleña ⛵ ¿Ida (verano) o vuelta a Tigre?',
+               ['Interisleña verano', 'Interisleña vuelta']),
+}
+
+
+async def responder_paso_suelto(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """"No escolar" o "Invierno" sin el paso anterior: botones con la consulta completa."""
+    t = normalizar_colectiva(update.message.text if update.message else '')
+    t = re.sub(r'^(epoca|periodo|temporada) ', '', t)
+    if t not in _SUELTAS_TELEGRAM:
+        return None
+    texto, botones = _SUELTAS_TELEGRAM[t]
+    await context.tracked_reply(texto, reply_markup=ReplyKeyboardMarkup(
+        [botones], one_time_keyboard=True, input_field_placeholder="Ida o vuelta"))
+    return texto
+
+
 TIP_CALCULAR = "📍 ¿A qué hora pasa por tu muelle? Tocá «%s» y te lo calculo."
 
 
@@ -1826,6 +1870,10 @@ async def answer_colectivas(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     elif "lineas delta" in user_response or "lineasdelta" in user_response:
         return await LineasDelta(update, context)
     else:
+        # Una parada escrita ("Arroyo espera") o un paso suelto ("No escolar")
+        # se contestan en vez del "no entendí"
+        if await responder_parada_escrita(update, context) or await responder_paso_suelto(update, context):
+            return ConversationHandler.END
         await context.tracked_reply(
             "Perdón, no entendí 🤔 Elegí una opción de /colectivas, o tocá el botón de abajo "
             "si querés saber a qué hora pasa una lancha por tu muelle.",
@@ -1867,6 +1915,10 @@ async def answer_interislena(update: Update, context: ContextTypes.DEFAULT_TYPE)
     elif 'verano' in user_response:
         return await responder_colectiva(update, context, 'Interisleña verano')
     else:
+        # Una parada escrita ("Arroyo espera") o un paso suelto ("No escolar")
+        # se contestan en vez del "no entendí"
+        if await responder_parada_escrita(update, context) or await responder_paso_suelto(update, context):
+            return ConversationHandler.END
         await context.tracked_reply(
             "Perdón, no entendí 🤔 Elegí una opción de /colectivas, o tocá el botón de abajo "
             "si querés saber a qué hora pasa una lancha por tu muelle.",
@@ -1891,6 +1943,10 @@ async def answer_jilguero(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     elif 'vuelta' in user_response or 'tigre' in user_response:
         return await responder_colectiva(update, context, 'Jilguero vuelta')
     else:
+        # Una parada escrita ("Arroyo espera") o un paso suelto ("No escolar")
+        # se contestan en vez del "no entendí"
+        if await responder_parada_escrita(update, context) or await responder_paso_suelto(update, context):
+            return ConversationHandler.END
         await context.tracked_reply(
             "Perdón, no entendí 🤔 Elegí una opción de /colectivas, o tocá el botón de abajo "
             "si querés saber a qué hora pasa una lancha por tu muelle.",
