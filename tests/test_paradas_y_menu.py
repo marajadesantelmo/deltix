@@ -38,7 +38,8 @@ class ParadaEnTexto(unittest.TestCase):
         self.assertEqual(self.nombre("capitan"), "Río Capitán")
         self.assertEqual(self.nombre("a que hora pasa la lancha por el capitan"), "Río Capitán")
         self.assertEqual(self.nombre("la serna"), "Canal Gobernador de La Serna")
-        self.assertEqual(self.nombre("Arroyo Blanco"), "Arroyo Blanco")
+        self.assertEqual(self.nombre("Arroyo Banco"), "Arroyo Banco")
+        self.assertEqual(self.nombre("arroyo blanco"), "Arroyo Banco")
 
     def test_palabras_comunes_y_botones_no_son_paradas(self):
         for texto in ("espera", "espera un toque", "toro", "Sarmiento", "Museo Sarmiento",
@@ -62,8 +63,8 @@ class TextoParada(unittest.TestCase):
         self.assertIn("Vuelta, llega a Tigre: 7:30 / 12:15 / 18:00 / 19:30", t)
 
     def test_un_renglon_por_destino(self):
-        t = p.texto_parada(p.parada_en_texto("arroyo blanco"), MIERCOLES)
-        self.assertEqual(t.count("— Arroyo Blanco por Caraguatá"), 1)
+        t = p.texto_parada(p.parada_en_texto("arroyo banco"), MIERCOLES)
+        self.assertEqual(t.count("— Arroyo Banco por Caraguatá"), 1)
         self.assertIn("12:15", t)       # la vuelta no escolar nueva (salida 10:30)
 
     def test_html_para_telegram(self):

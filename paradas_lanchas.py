@@ -34,10 +34,12 @@ _SOLO_CON_PREFIJO = {'espera', 'este', 'del este', 'honda', 'toro', 'dorado', 'n
                      'sarmiento', 'fermin', 'pacifico', 'estudiante', 'lujan'}
 
 # Lugares que no son un río del recorrido pero figuran en el destino del servicio
-# ("Arroyo Blanco por Arias", "Espera hasta el Torito"). Clave: cómo se escribe;
+# ("Arroyo Banco por Arias", "Espera hasta el Torito"). Clave: cómo se escribe;
 # valor: qué buscar (normalizado) en el destino.
 _DESTINOS = {
-    'arroyo blanco': 'arroyo blanco', 'arroyo merlo': 'merlo', 'merlo': 'merlo',
+    'arroyo banco': 'arroyo banco', 'arroyo el banco': 'arroyo banco',
+    'arroyo blanco': 'arroyo banco',  # como figuraba antes
+    'arroyo merlo': 'merlo', 'merlo': 'merlo',
     'los platos': 'los platos', 'ceibo': 'ceibo', 'canal arana': 'arana',
     'torito': 'torito', 'bonanza': 'bonanza', 'camino inta': 'camino inta',
     'paso del toro': 'paso del toro', 'otamendi': 'otamendi', 'el tropezon': 'tropezon',
@@ -136,7 +138,7 @@ def parada_en_texto(texto):
     if not encontrados:
         return None
     forma, (tipo, clave) = max(encontrados, key=lambda e: len(e[0]))
-    nombre = clave if tipo == 'rio' else forma.title()
+    nombre = clave if tipo == 'rio' else (clave if clave == 'arroyo banco' else forma).title()
     return {'nombre': nombre, 'tipo': tipo, 'clave': clave}
 
 
