@@ -83,4 +83,13 @@ except Exception as e:
     log(f"ERROR tabla INA: no se pudo leer la tabla del grafico ({e}). "
         f"El bot sigue con la última lectura buena.\n{traceback.format_exc()}")
 
+# ── Aviso por mail si algún dato quedó viejo (ver alerta_datos.py) ─────────────
+
+try:
+    import alerta_datos
+    for asunto in alerta_datos.revisar():
+        log(f"Mail enviado: {asunto}")
+except Exception as e:
+    log(f"ERROR alerta_datos: no se pudo revisar o avisar ({e}).\n{traceback.format_exc()}")
+
 log("scraping.py finalizado.")

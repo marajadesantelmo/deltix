@@ -23,6 +23,7 @@ from tokens import gmail_token
 from interislena_museo import texto_museo
 from tarifas_colectivas import texto_tarifas
 from paradas_lanchas import parada_en_texto, texto_parada
+import aviso_envios
 from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, VIGENCIA_UBICACION_MIN, aviso_precision,
                               botones_radio, pide_lanchas_cerca, proximas_lanchas, radio_en_texto,
                               radio_texto, texto_de_resultado, RADIO_MUELLE_M,
@@ -688,7 +689,46 @@ async def mareas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             user_experience.to_csv(user_experience_path, index=False)
             return ANSWER_mareas_suscribir
         else:
+            await avisar_envio_mareas(update, context)
             return ConversationHandler.END
+
+
+def _dias_que_pidio_mareas(user_id):
+    """Días en que el usuario pidió /mareas, según tg_interactions.csv (sobrevive a
+    los reinicios del bot, a diferencia de user_data)."""
+    try:
+        log = pd.read_csv(base_path + 'tg_interactions.csv', usecols=['timestamp', 'user_id', 'response_type'],
+                          dtype={'user_id': str}, on_bad_lines='skip')
+    except Exception:
+        return []
+    log = log[(log['user_id'] == str(user_id)) & (log['response_type'] == 'mareas')]
+    return [pd.Timestamp(t).date() for t in pd.to_datetime(log['timestamp'], errors='coerce', format='mixed').dropna()]
+
+
+def _suscripto_a_mareas(user_id):
+    for ruta in (subscribers_mareas_path, subscribers_hidrografia_path):
+        try:
+            if user_id in pd.read_csv(ruta)['User ID'].values:
+                return True
+        except Exception:
+            pass
+    return False
+
+
+async def avisar_envio_mareas(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """A quien pide mucho /mareas sin estar suscripto: que existe el envío diario.
+    Una vez por día como mucho. Ver aviso_envios.py."""
+    user_id = update.effective_user.id
+    hoy = ahora().date()
+    if context.user_data.get('aviso_envio_mareas') == hoy.isoformat():
+        return False
+    # El pedido de ahora todavía no está en el log: se suma a mano
+    dias = _dias_que_pidio_mareas(user_id) + [hoy]
+    if not aviso_envios.pide_mucho(dias, hoy) or _suscripto_a_mareas(user_id):
+        return False
+    context.user_data['aviso_envio_mareas'] = hoy.isoformat()
+    await context.tracked_reply(aviso_envios.TEXTO_TELEGRAM)
+    return True
 
 
 async def windguru(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -887,13 +927,31 @@ async def desuscribirme(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
     chat_id = update.effective_chat.id
     update_user_experience(user.id, 'desuscribirme')
 
-    reply_markup = ReplyKeyboardMarkup([["Mareas", "Windguru", "Hidrografía"]], one_time_keyboard=True, input_field_placeholder="¿A cuál envío quieres desuscribirte?")
-    await context.tracked_reply("¿A cuál envío quieres desuscribirte: Mareas, Windguru o Hidrografía?", reply_markup=reply_markup)
+    reply_markup = ReplyKeyboardMarkup([["Mareas", "Mareas en texto", "Windguru"]], one_time_keyboard=True, input_field_placeholder="¿A cuál envío quieres desuscribirte?")
+    await context.tracked_reply("¿A cuál envío quieres desuscribirte: Mareas (el gráfico), Mareas en texto o Windguru?", reply_markup=reply_markup)
 
     return ANSWER_desuscribir
 
+# El envío "Hidrografía" se llama "Mareas en texto" desde el 24/12: ya no trae datos
+# de Hidrografía Naval sino el texto de la tabla del INA. Los suscriptos siguen en
+# subscribers_hidrografia.csv, y "hidrografia" escrito a mano sigue valiendo.
+ENVIO_TEXTO = "Mareas en texto"
+
+
+def eleccion_envio(texto):
+    """'Mareas en texto' / 'hidrografía' -> 'texto'; 'Mareas' -> 'mareas'; 'Windguru' -> 'windguru'."""
+    t = normalizar_colectiva(texto)
+    if t in ('mareas en texto', 'marea en texto', 'texto', 'hidrografia'):
+        return 'texto'
+    if t in ('mareas', 'marea', 'mareas grafico', 'grafico'):
+        return 'mareas'
+    if t == 'windguru':
+        return 'windguru'
+    return None
+
+
 async def answer_desuscribir(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    user_response = update.message.text.lower()
+    user_response = eleccion_envio(update.message.text)
     if user_response == "mareas":
         subscribers_mareas = pd.read_csv(subscribers_mareas_path)
         user_id = update.message.from_user.id
@@ -914,18 +972,18 @@ async def answer_desuscribir(update: Update, context: ContextTypes.DEFAULT_TYPE)
             await context.tracked_reply("Te has desuscrito con éxito del pronóstico de Windguru. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
         else:
             await context.tracked_reply("No estabas suscrito previamente al pronóstico de Windguru. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
-    elif user_response == "hidrografía" or user_response == "hidrografia":
+    elif user_response == "texto":
         subscribers_hidrografia = pd.read_csv(subscribers_hidrografia_path)
         user_id = update.message.from_user.id
 
         if user_id in subscribers_hidrografia['User ID'].values:
             subscribers_hidrografia = subscribers_hidrografia[~subscribers_hidrografia['User ID'].eq(user_id)]
             subscribers_hidrografia.to_csv(subscribers_hidrografia_path, index=False)
-            await context.tracked_reply("Te has desuscrito con éxito del pronóstico de mareas en texto (Hidrografía). Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
+            await context.tracked_reply("Te has desuscrito con éxito del pronóstico de mareas en texto. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
         else:
-            await context.tracked_reply("No estabas suscrito previamente al pronóstico de mareas en texto (Hidrografía). Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
+            await context.tracked_reply("No estabas suscrito previamente al pronóstico de mareas en texto. Si deseas desuscribirte de otro servicio o realizar otra acción, decime nomas")
     else:
-        await context.tracked_reply("No comprendí tu elección. Por favor, selecciona 'Mareas', 'Windguru' o 'Hidrografía' para desuscribirte.")
+        await context.tracked_reply("No comprendí tu elección. Por favor, selecciona 'Mareas', 'Mareas en texto' o 'Windguru' para desuscribirte.")
         return ANSWER_desuscribir
 
     return ConversationHandler.END
@@ -2009,10 +2067,10 @@ async def suscribirme(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
     await context.tracked_reply(
         "¿A qué te gustaría suscribirte?\n\n"
         "• Mareas: el gráfico del INA todos los días\n"
-        "• Hidrografia: el pronóstico de mareas en texto, con los niveles del agua\n"
+        "• Mareas en texto: el pronóstico del INA en texto, con los niveles del agua\n"
         "• Windguru: la captura del pronóstico de viento",
         reply_markup=ReplyKeyboardMarkup(
-            [["Mareas", "Hidrografia", "Windguru"]],
+            [["Mareas", ENVIO_TEXTO, "Windguru"]],
             one_time_keyboard=True,
             input_field_placeholder="Selecciona una opción"
         )
@@ -2020,15 +2078,15 @@ async def suscribirme(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
     return ANSWER_suscribirme
 
 async def answer_suscribirme(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    user_response = update.message.text.lower()
+    user_response = eleccion_envio(update.message.text)
     if user_response == "mareas":
         return await mareas_suscribir_directo(update, context)
-    elif user_response == "hidrografia":
+    elif user_response == "texto":
         return await hidrografia_suscribir_directo(update, context)
     elif user_response == "windguru":
         return await windguru_suscribir_directo(update, context)
     else:
-        await context.tracked_reply("No comprendí tu elección. Por favor, selecciona 'Mareas', 'Hidrografia' o 'Windguru'.")
+        await context.tracked_reply("No comprendí tu elección. Por favor, selecciona 'Mareas', 'Mareas en texto' o 'Windguru'.")
         return ANSWER_suscribirme
 
 # Almaceneras data organized as a dictionary with title case keys
@@ -2234,7 +2292,8 @@ async def hidrografia(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
     Atajo: quien escribe /hidrografia (o "hidrografía") por costumbre recibe lo mismo que
     con /mareas. Ya no hay un pronóstico de Hidrografía Naval aparte: el único
     pronóstico es el del INA, y se ve bajo "Mareas" (gráfico + niveles en texto).
-    Lo que se mantiene es la suscripción "Hidrografía": el envío diario del texto.
+    Lo que se mantiene es la suscripción al envío diario del texto, que ahora se
+    llama "Mareas en texto" (ENVIO_TEXTO).
     '''
     return await mareas(update, context)
 

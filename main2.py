@@ -354,6 +354,26 @@ class _FiltroColectivaCompleta(filters.MessageFilter):
 FILTRO_COLECTIVA_COMPLETA = _FiltroColectivaCompleta()
 
 
+# -- Agenda: el menú o una pregunta -------------------------------------------
+# "agenda" o "actividades del delta" abren el menú. "Según el pronóstico del clima,
+# qué actividades me recomendás hacer este fin de semana?" (11/12, en la web) recibía
+# el menú en vez de una respuesta: con signo de pregunta o más de 4 palabras va al LLM.
+_AGENDA_RE = re.compile(r'(?i)\b(agenda|actividades|emprendimientos)\b')
+
+
+def pide_menu_agenda(texto):
+    t = (texto or '').strip()
+    return bool(_AGENDA_RE.search(t)) and '?' not in t and len(t.split()) <= 4
+
+
+class _FiltroAgenda(filters.MessageFilter):
+    def filter(self, message):
+        return pide_menu_agenda(message.text)
+
+
+FILTRO_AGENDA = _FiltroAgenda()
+
+
 # -- Lanchas cerca de mi: pedido escrito --------------------------------------
 # "hay lanchas cerca mio?" o el texto del boton (en los clientes que no saben
 # pedir la ubicacion, el boton llega como texto): se contesta con el boton para
@@ -752,9 +772,9 @@ if __name__ == '__main__':
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)(.*\bmensajear\b.*)'), mensaje_trigger)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)(.*\bhola\b.*)'), start)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)(.*\bcolectivas?\b.*)'), colectivas)),
-        wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)(.*\bagenda\b.*)'), agenda_rio)),
-        wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)(.*\bactividades\b.*)'), agenda_rio)),
-        wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)(.*\bemprendimientos\b.*)'), agenda_rio)),
+        # Agenda: solo el pedido del menú. Una pregunta que nombra las actividades va
+        # al LLM, que tiene la agenda y el clima en el contexto (ver FILTRO_AGENDA).
+        wrap_handler_with_tracking(MessageHandler(FILTRO_AGENDA, agenda_rio)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)(.*\bgracias\b.*)'), de_nada)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)(.*\bJilguero\b.*)'), Jilguero)),
         wrap_handler_with_tracking(MessageHandler(filters.Regex(r'(?i)(.*\binterisle[nñ]a\b.*)'), Interislena)),
@@ -805,7 +825,7 @@ if __name__ == '__main__':
             ANSWER_windguru_suscribir: [MessageHandler(filters.Regex(r'^(Si|si|SI|No|no|NO)$'), windguru_suscribir)],
             ANSWER_hidrografia_suscribir: [MessageHandler(filters.Regex(r'^(Si|si|SI|No|no|NO)$'), hidrografia_suscribir)],
             ANSWER_mensajear: [MessageHandler(filters.TEXT & ~filters.COMMAND, mensajear)],
-            ANSWER_desuscribir: [MessageHandler(filters.Regex(r'^(Mareas|MAREAS|mareas|Windguru|WINDGURU|windguru|Hidrografía|HIDROGRAFÍA|hidrografia|Hidrografia)$'), answer_desuscribir)],
+            ANSWER_desuscribir: [MessageHandler(filters.Regex(r'(?i)^(mareas?( en texto)?|windgur[uú]|hidrograf[ií]a)$'), answer_desuscribir)],
             ANSWER_charlar_windguru: [MessageHandler(filters.Regex(r'^(Si|si|SI|No|no|NO)$'), charlar_windguru)],
             ANSWER_jilguero: [MessageHandler(filters.TEXT & ~filters.COMMAND, answer_jilguero)],
             ANSWER_interislena: [MessageHandler(filters.TEXT & ~filters.COMMAND, answer_interislena)],
@@ -813,7 +833,7 @@ if __name__ == '__main__':
             ANSWER_schedule: [MessageHandler(filters.TEXT & ~filters.COMMAND, schedule)],
             ANSWER_almacenera_select: [MessageHandler(filters.TEXT & ~filters.COMMAND, almacenera_selected)],
             ANSWER_colectivas: [MessageHandler(filters.TEXT & ~filters.COMMAND, answer_colectivas)],
-            ANSWER_suscribirme: [MessageHandler(filters.Regex(r'(?i)^(mareas|hidrograf[ií]a|windgur[uú])$'), answer_suscribirme)],
+            ANSWER_suscribirme: [MessageHandler(filters.Regex(r'(?i)^(mareas?( en texto)?|hidrograf[ií]a|windgur[uú])$'), answer_suscribirme)],
             ANSWER_agenda: [MessageHandler(filters.TEXT & ~filters.COMMAND, answer_agenda)],
             ANSWER_nombre_muelle: [MessageHandler(filters.TEXT & ~filters.COMMAND, guardar_muelle_nombre)],
             # Sin estado ConversationHandler.TIMEOUT a proposito: PTB corre esos handlers

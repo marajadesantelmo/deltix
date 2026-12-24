@@ -88,7 +88,7 @@ def prompt_telegram():
         "Las tarifas de las colectivas y el horario en que pasa una lancha por el muelle de la "
         "persona están dentro de /colectivas. "
         "Si el usuario pide recibir envíos automáticos, un pronóstico diario o suscribirse a algo, "
-        "indicale que use el comando /suscribirme y elija Mareas, Hidrografia o Windguru. "
+        "indicale que use el comando /suscribirme y elija Mareas, Mareas en texto o Windguru. "
         "Si no tenés el dato, decilo honestamente y sugerí las palabras clave o comandos: "
         + TEMAS + "."
     )

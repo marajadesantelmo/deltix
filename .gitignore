@@ -38,3 +38,6 @@ tincho/dashboard/sync.log
 
 # Log de enviar_pronostico.bat (tarea programada en la compu)
 enviar_pronostico.log
+
+# Estado de alerta_datos.py (qué está vencido y cuándo se avisó)
+alerta_datos_estado.json

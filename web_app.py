@@ -6,14 +6,12 @@ import unicodedata
 import json
 import uuid
 import random
-import smtplib
 import time
 import secrets
 from collections import defaultdict
-from email.message import EmailMessage
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from hora_local import ahora
-from flask import Flask, request, jsonify, render_template, session, send_from_directory, make_response
+from flask import Flask, request, jsonify, render_template, session, send_from_directory, make_response, has_request_context
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from openai import OpenAI
@@ -21,6 +19,8 @@ from openai import OpenAI
 from interislena_museo import texto_museo
 from tarifas_colectivas import texto_tarifas
 from paradas_lanchas import parada_en_texto, texto_parada
+from mail_avisos import enviar_mail
+import aviso_envios
 from proximas_lanchas import hay_recorridos_cerca, BOTON_BUSCAR_EN_MAPA
 from proximas_lanchas import (RADIO_M as RADIO_LANCHAS, RADIO_MUELLE_M, BOTON_MIS_MUELLES as CHIP_MIS_MUELLES,
                               aviso_precision, botones_radio,
@@ -415,7 +415,29 @@ def respuesta_mareas():
     notas = [n for n in (aviso_tabla_vieja(), aviso_png_viejo()) if n]
     if notas:
         resp["note"] = " ".join(notas)
+    _aviso = _aviso_envios_mareas()
+    if _aviso:
+        resp["reply"] += "\n\n" + _aviso
     return resp
+
+
+def _aviso_envios_mareas():
+    """Anota el pedido de mareas en la sesión y, si la persona pide mucho, devuelve el
+    aviso del envío diario por Telegram (una vez por día como mucho)."""
+    if not has_request_context():
+        return None
+    hoy = ahora().date()
+    desde = hoy - timedelta(days=aviso_envios.DIAS_VENTANA - 1)
+    pedidos = [d for d in session.get('mareas_pedidos', []) if d >= desde.isoformat()]
+    pedidos = (pedidos + [hoy.isoformat()])[-20:]
+    session['mareas_pedidos'] = pedidos
+    session.modified = True
+    if session.get('mareas_aviso') == hoy.isoformat():
+        return None
+    if not aviso_envios.pide_mucho([date.fromisoformat(d) for d in pedidos], hoy):
+        return None
+    session['mareas_aviso'] = hoy.isoformat()
+    return aviso_envios.TEXTO_WEB
 
 
 def build_llm_context(user_input):
@@ -694,13 +716,22 @@ def handle_agenda_flow(user_input):
         return {"reply": "Elegí una actividad 👇",
                 "images": [], "quick_replies": list(AGENDA_OPTIONS.keys())}
 
-    if any(k in text_lower for k in KEYWORDS_NORM["agenda"]):
+    # Solo el pedido del menú ("agenda", "actividades del delta"). Una pregunta que
+    # nombra las actividades ("según el clima, qué actividades me recomendás este
+    # fin de semana?") va al LLM, que tiene la agenda y el clima en el contexto: el
+    # 11/12 esa pregunta recibió el menú en vez de una respuesta.
+    if any(k in text_lower for k in KEYWORDS_NORM["agenda"]) and _pide_menu_agenda(text_lower):
         session['agenda_flow'] = {'step': 'select'}
         session.modified = True
         return {"reply": "¿Qué actividad te interesa? 🌿",
                 "images": [], "quick_replies": list(AGENDA_OPTIONS.keys()) + ["➕ Sumá tu emprendimiento", "✏️ Cambiar o dar de baja mis datos"]}
 
     return None
+
+
+def _pide_menu_agenda(text):
+    """True si el mensaje pide el menú de la agenda y no hace una pregunta."""
+    return '?' not in text and len(text.split()) <= 4
 
 
 def handle_memes_flow(user_input):
@@ -1826,29 +1857,8 @@ def _save_suggestion(text, nombre='', contacto=''):
             writer.writerow(["timestamp", "suggestion", "nombre", "contacto"])
         writer.writerow([ahora().isoformat(), text, nombre, contacto])
 
-# Avisos por mail de los formularios. MAIL_CUENTA es la cuenta de Gmail que envía
-# (Gmail exige que el remitente sea la misma cuenta que inicia sesión) y MAIL_DESTINO
-# quien los recibe. Por defecto, los dos son la cuenta de siempre.
-MAIL_CUENTA = os.getenv('MAIL_CUENTA', 'marajadesantelmo@gmail.com')
-MAIL_DESTINO = os.getenv('MAIL_DESTINO', MAIL_CUENTA)
-
-
-def _enviar_mail(asunto, cuerpo):
-    """Manda un aviso a MAIL_DESTINO. Sin la clave de Gmail no intenta conectarse:
-    antes lo intentaba igual y cada formulario tardaba un par de segundos en fallar."""
-    if not gmail_token:
-        print(f"[mail] Sin GMAIL_TOKEN, no se envía: {asunto}", flush=True)
-        return False
-    msg = EmailMessage()
-    msg['From'] = MAIL_CUENTA
-    msg['To'] = MAIL_DESTINO
-    msg['Subject'] = asunto
-    msg.set_content(cuerpo)
-    with smtplib.SMTP("smtp.gmail.com", 587, timeout=20) as server:
-        server.starttls()
-        server.login(MAIL_CUENTA, gmail_token)
-        server.send_message(msg)
-    return True
+# Avisos por mail de los formularios: mail_avisos.py (lo usa también alerta_datos.py)
+_enviar_mail = enviar_mail
 
 
 def _send_suggestion_email(text, nombre='', contacto=''):

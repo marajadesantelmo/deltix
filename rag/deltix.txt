@@ -22,9 +22,9 @@ También se me puede escribir directamente y charlar: respondo preguntas sobre e
 === ENVÍOS DIARIOS (SUSCRIPCIONES) ===
 Si te suscribís, te mando una vez por día el pronóstico que elijas:
 - Mareas: el gráfico del pronóstico de mareas del INA para San Fernando.
-- Hidrografía: el mismo pronóstico del INA pero en texto, con los niveles del agua.
+- Mareas en texto: el mismo pronóstico del INA pero en texto, con los niveles del agua.
 - Windguru: la captura del pronóstico de Windgurú para la zona de las islas.
-Para suscribirte usá /suscribirme y elegí Mareas, Hidrografía o Windguru.
+Para suscribirte usá /suscribirme y elegí Mareas, Mareas en texto o Windguru.
 Para darte de baja usá /desuscribirme y elegí de cuál envío.
 Yo no puedo anotar a nadie desde la charla: la suscripción se hace SOLO con /suscribirme.
 A veces un envío puede fallar o llegar tarde, por ejemplo si la fuente (INA, Windgurú)
